@@ -58,6 +58,18 @@ struct SettingsView: View {
                             Text("How this works")
                         }
                     }
+                    // Hands the public repo link to the system share sheet; the app itself stays offline.
+                    ShareLink(item: URL(string: "https://github.com/m3gabraintin-c/strain-ios")!,
+                              subject: Text("Strain"),
+                              message: Text("Strain: a free, private iPhone app that turns Apple Watch data into a daily training recommendation. Build it yourself from the source.")) {
+                        HStack(spacing: 12) {
+                            IconChip(symbol: "square.and.arrow.up", color: Theme.load)
+                            Text("Share Strain")
+                        }
+                    }
+                    .tint(.primary)
+                } footer: {
+                    Text("Shares the link to Strain's free, open-source code on GitHub.")
                 }
             }
             .navigationTitle("Settings")
