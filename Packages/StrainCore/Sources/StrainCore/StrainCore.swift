@@ -10,15 +10,17 @@ public struct DayMetrics: Sendable, Equatable {
     public var sleepHours: Double?     // asleep time for the night ending this morning
     public var activeEnergyKcal: Double?
     public var strengthLoad: Double?   // sum of session minutes x effort; nil = rest day
+    public var heartRate: Double?      // daily average bpm, shown in Trends only
 
     public init(day: Date, hrvMs: Double? = nil, restingHR: Double? = nil, sleepHours: Double? = nil,
-                activeEnergyKcal: Double? = nil, strengthLoad: Double? = nil) {
+                activeEnergyKcal: Double? = nil, strengthLoad: Double? = nil, heartRate: Double? = nil) {
         self.day = day
         self.hrvMs = hrvMs
         self.restingHR = restingHR
         self.sleepHours = sleepHours
         self.activeEnergyKcal = activeEnergyKcal
         self.strengthLoad = strengthLoad
+        self.heartRate = heartRate
     }
 
     var recoveryComponentCount: Int {

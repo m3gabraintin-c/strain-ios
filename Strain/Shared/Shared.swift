@@ -1,0 +1,67 @@
+import SwiftUI
+import StrainCore
+
+enum Prefs {
+    static let sleepTarget = "sleepTargetHours"
+    static let sickDay = "sickDay"
+    static let sampleData = "debugSampleData"
+}
+
+extension Calendar {
+    /// "2026-03-01" in this calendar's time zone; used to scope the sick toggle to one day.
+    func dayKey(_ date: Date = .now) -> String {
+        let c = dateComponents([.year, .month, .day], from: date)
+        return String(format: "%04d-%02d-%02d", c.year!, c.month!, c.day!)
+    }
+}
+
+extension Advice {
+    var symbol: String {
+        switch self {
+        case .doMore: "arrow.up.circle.fill"
+        case .keepSteady: "equal.circle.fill"
+        case .doLess: "arrow.down.circle.fill"
+        case .rest: "bed.double.circle.fill"
+        }
+    }
+    var tint: Color {
+        switch self {
+        case .doMore: .green
+        case .keepSteady: .accentColor
+        case .doLess: .orange
+        case .rest: .purple
+        }
+    }
+}
+
+/// Shown on every screen while invented simulator data is on.
+struct SampleBanner: View {
+    var body: some View {
+        Label("SAMPLE DATA: invented numbers for simulator testing, not real", systemImage: "exclamationmark.triangle.fill")
+            .font(.callout.bold())
+            .foregroundStyle(.black)
+            .padding(10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(.yellow, in: .rect(cornerRadius: 10))
+            .accessibilityLabel("Sample data. These numbers are invented, not real.")
+    }
+}
+
+/// HealthKit hides whether read access was denied, so empty results get this help.
+struct NoDataHelp: View {
+    var what: String
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Label("No data found", systemImage: "questionmark.circle")
+                .font(.subheadline.bold())
+            Text("No \(what) in the last \(HealthModel.historyDays) days. If you expect some, check that Strain can read it: open the Health app, tap your profile picture, then Apps, then Strain, and turn on the categories. Your Apple Watch must also be worn and synced.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        }
+    }
+}
+
+func formatted(_ value: Double?, _ digits: Int, _ unit: String) -> String {
+    guard let value else { return "—" }
+    return value.formatted(.number.precision(.fractionLength(digits))) + " " + unit
+}
