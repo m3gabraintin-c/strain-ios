@@ -61,6 +61,7 @@ struct TrendsView: View {
                         PointMark(x: .value("Day", day, unit: .day), y: .value(title, value)).symbolSize(range > 28 ? 8 : 24)
                     }
                 }
+                .chartYScale(domain: .automatic(includesZero: bars))
                 .foregroundStyle(Color.accentColor)
                 .frame(minHeight: 160)
                 .accessibilityLabel(title)

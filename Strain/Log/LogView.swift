@@ -1,5 +1,6 @@
 import SwiftData
 import SwiftUI
+import StrainCore
 
 struct LogView: View {
     @Environment(\.modelContext) private var context
@@ -69,7 +70,8 @@ struct LogView: View {
                     Button {
                         add(ex, reps: last.reps, weight: last.weightKg, note: last.note)
                     } label: {
-                        Label("Repeat \(last.reps) × \(last.weightKg.formatted()) kg", systemImage: "arrow.counterclockwise")
+                        Label("Repeat " + ex.describe(SetRecord(date: last.createdAt, reps: last.reps, weightKg: last.weightKg)),
+                              systemImage: "arrow.counterclockwise")
                             .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.bordered)
