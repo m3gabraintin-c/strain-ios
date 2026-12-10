@@ -1,0 +1,30 @@
+# macOS
+.DS_Store
+
+# Xcode / SwiftPM build output and per-user state
+build/
+DerivedData/
+.build/
+.swiftpm/
+xcuserdata/
+*.xcuserstate
+*.xcscmblueprint
+
+# Scratch folder
+.tmp/
+
+# Personal signing config (Team ID, bundle ID). Copy Local.example.xcconfig.
+Config/Local.xcconfig
+
+# Signing material: never commit
+*.mobileprovision
+*.provisionprofile
+*.p12
+*.cer
+*.certSigningRequest
+
+# Personal data exported from the app: never commit
+Strain-Backup*.json
+*.csv
+Screenshots/
+Simulator Screenshot*.png

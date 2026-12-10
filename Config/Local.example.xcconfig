@@ -1,0 +1,9 @@
+// Copy this file to Config/Local.xcconfig and fill in your own values.
+// Local.xcconfig is gitignored, so your Team ID never reaches git.
+
+// Your 10-character Apple Team ID (Xcode > Settings > Accounts > your Personal Team).
+DEVELOPMENT_TEAM = ABCDE12345
+
+// Must be unique to you. Never change it after installing on your phone,
+// or iOS treats it as a new app and your logged data stays with the old one.
+STRAIN_BUNDLE_ID = com.yourname.strain

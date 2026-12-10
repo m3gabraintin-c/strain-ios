@@ -1,0 +1,7 @@
+// Shared build settings. Personal values live in Local.xcconfig (gitignored).
+// Defaults below let a fresh clone build for the simulator with no setup.
+STRAIN_BUNDLE_ID = com.example.strain
+DEVELOPMENT_TEAM =
+CODE_SIGN_STYLE = Automatic
+
+#include? "Local.xcconfig"
