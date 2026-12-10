@@ -10,9 +10,9 @@ The recommendation is a set of adjustable training heuristics, **not medical adv
 
 ## Try it in a browser
 
-**https://m3gabraintin-c.github.io/strain-ios/** opens a web version with nothing to install. It logs strength sets only: browsers can't read Apple Health, so there's no recovery or recommendation. Its data stays in that browser and can disappear (cleared website data, private tabs, Safari after 7 days away), so the page reminds you to export a backup. To move to the app, export on the web page, then use **Settings > Restore from backup** in the app. Exercises with the same name and type are merged, not duplicated.
+**https://m3gabraintin-c.github.io/strain-ios/** opens the full app in a browser, with nothing to install: Today, Log, Progress, Trends and Settings, using the same recommendation maths (`docs/engine.js`, checked against the Swift code by `web-tests`). Browsers can't read Apple Health, so the web version imports the file the Health app exports (**Health > your picture > Export All Health Data**) and has a check-in form for typing a day's numbers. It can be added to the home screen (Safari: **Share > Add to Home Screen**; Chrome: **Install app**), works offline, and its data stays on that device. Browser data can disappear (cleared website data, private tabs, Safari after weeks away), so Settings explains the risk and offers backups. To move to the iPhone app, export on the web page, then use **Settings > Restore from backup** in the app. Exercises with the same name and type are merged, not duplicated.
 
-The web version is three static files in [`docs/`](docs), served by GitHub Pages. It has no server, no accounts and no tracking, and its security policy blocks every network request.
+The web version is static files in [`docs/`](docs), served by GitHub Pages. It has no server, no accounts and no tracking, and its security policy blocks every request to other sites. Run its tests with `TZ=UTC node --test 'web-tests/*.test.js'`.
 
 ## Your data stays on your phone
 
@@ -116,7 +116,8 @@ Rules that protect your log:
 | `Strain/Today`, `Progress`, `Trends`, `Settings` | The screens. |
 | `StrainTests` | App tests: persistence, backup round-trip, no duplicates on restore. |
 | `Config` | `Base.xcconfig` (shared), `Local.example.xcconfig` (template), `Strain.entitlements` (HealthKit), `Info.plist` (the `strain://` link the web version uses). |
-| `docs` | The web version (HTML, CSS, JavaScript) served by GitHub Pages. |
+| `docs` | The web version served by GitHub Pages: `app.js` (screens), `engine.js` (StrainCore in JavaScript), `health.js` (Health export import), `sw.js` and `manifest.webmanifest` (home-screen install and offline). |
+| `web-tests` | Node tests for the web version. `golden/` is a Swift tool that runs StrainCore on generated synthetic cases so the JavaScript port can be compared with it. |
 
 Built only with SwiftUI, SwiftData, Swift Charts and HealthKit. No third-party packages.
 

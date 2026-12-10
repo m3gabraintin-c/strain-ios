@@ -1,81 +1,980 @@
-"use strict";
-// Strain web. Data lives in localStorage in the iPhone app's own backup format, so an export
-// can be restored in the app unchanged (Strain/Log/Backup.swift).
+// Strain web: the iPhone app's five screens in a browser. The maths is engine.js (a tested port of
+// StrainCore); the log is stored in the app's own backup format so a web export restores in the app.
+import * as E from "./engine.js";
+import { importHealthExport, HISTORY_DAYS } from "./health.js";
 
 const REF = 978307200;                       // Swift's reference date (2001-01-01) in Unix seconds
 const nowRef = () => Date.now() / 1000 - REF;
-const toDate = r => new Date((r + REF) * 1000);
+const refToMs = r => (r + REF) * 1000;
+const msToRef = ms => ms / 1000 - REF;
 const uuid = () => (crypto.randomUUID ? crypto.randomUUID() :
   "10000000-1000-4000-8000-100000000000".replace(/[018]/g, c => (c ^ crypto.getRandomValues(new Uint8Array(1))[0] & 15 >> c / 4).toString(16))).toUpperCase();
-const DATA = "strain.web.data", META = "strain.web.meta";
+const K = { data: "strain.web.data", meta: "strain.web.meta", health: "strain.web.health", prefs: "strain.web.prefs" };
 const WEEK = 7 * 864e5, NAG_AFTER = 5;
+const REPO = "https://github.com/m3gabraintin-c/strain-ios#readme";
 const $ = id => document.getElementById(id);
 
-// ---------- storage ----------
+// ============================================================ storage
 
 function fresh() {
   const t = nowRef();
   const ex = (name, kind, perArm = false) => ({ id: uuid(), name, kind, perArm, isArchived: false, createdAt: t });
   return { format: "strain-backup", version: 1, exportedAt: t, sleepTargetHours: 8.5,
-           exercises: [ex("Push-ups", "bodyweight"), ex("Pull-ups", "bodyweight"), ex("Bicep curls", "weighted", true)],
-           sessions: [] };
+           exercises: [ex("Push-ups", "bodyweight"), ex("Pull-ups", "bodyweight"), ex("Bicep curls", "weighted", true)], sessions: [] };
 }
-function read(key, fallback) {
-  try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; }
+const read = (key, fallback) => { try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; } };
+let db, meta, health, prefs;
+function load() {
+  db = read(K.data, null);
+  if (!db || db.format !== "strain-backup") db = fresh();
+  meta = read(K.meta, {});                       // { dismissedAt, unexported, lastExport }
+  health = read(K.health, { imported: null, manual: {} });
+  health.manual ??= {};
+  prefs = read(K.prefs, { sickDay: "" });
 }
-let db = read(DATA, null);
-if (!db || db.format !== "strain-backup") db = fresh();
-let meta = read(META, {});                  // { dismissedAt, unexported, lastExport }
-
+load();
 function save() {
-  try {
-    localStorage.setItem(DATA, JSON.stringify(db));
-    localStorage.setItem(META, JSON.stringify(meta));
-  } catch {
-    status("Couldn't save in this browser (storage full or blocked). Export a backup now.");
-  }
+  try { for (const [k, v] of [[K.data, db], [K.meta, meta], [K.health, health], [K.prefs, prefs]]) localStorage.setItem(k, JSON.stringify(v)); }
+  catch { toast("Couldn't save in this browser (storage full or blocked). Save a backup now.", 6000); }
 }
-navigator.storage?.persist?.();             // best effort: asks the browser not to evict our data
+/** Saves, counts the change toward the backup reminder and redraws. */
+function changed(countsAsEntry = true) {
+  if (countsAsEntry) meta.unexported = (meta.unexported || 0) + 1;
+  save(); refresh();
+}
+navigator.storage?.persist?.();               // best effort: asks the browser not to evict our data
+addEventListener("storage", e => { if (Object.values(K).includes(e.key)) { load(); refresh(); } });
 
-// ---------- model helpers ----------
+// ============================================================ model
 
+const today = () => E.dayKey();
 const exById = id => db.exercises.find(e => e.id === id);
-const sameDay = (a, b) => a.toDateString() === b.toDateString();
-const todaySession = () => db.sessions.find(s => sameDay(toDate(s.date), new Date()));
-const allSets = () => db.sessions.flatMap(s => s.sets);
-const lastSetOf = id => allSets().filter(s => s.exerciseID === id).sort((a, b) => b.createdAt - a.createdAt)[0];
-const kg = n => (Math.round(n * 100) / 100).toString();
+const sessionDay = s => E.dayKey(new Date(refToMs(s.date)));
+const todaySession = () => db.sessions.find(s => sessionDay(s) === today());
+const setsOf = exId => db.sessions.flatMap(s => s.sets).filter(x => x.exerciseID === exId);
+const lastSetOf = exId => setsOf(exId).sort((a, b) => b.createdAt - a.createdAt)[0];
+const records = exId => setsOf(exId).map(x => ({ date: refToMs(x.createdAt), reps: x.reps, weightKg: x.weightKg }));
+const sessionLoad = s => (s.durationMinutes != null && s.effort != null ? s.durationMinutes * s.effort : null);
+const sleepTarget = () => db.sleepTargetHours ?? 8.5;
+const isSick = () => prefs.sickDay === today();
+
+/** Health values per day: the Apple Health import, overridden field by field by manual check-ins. */
+function healthDays() {
+  const out = {};
+  for (const [k, v] of Object.entries(health.imported?.days ?? {})) out[k] = { ...v };
+  for (const [k, v] of Object.entries(health.manual ?? {}))
+    for (const [f, x] of Object.entries(v)) if (x != null) (out[k] ??= {})[f] = x;
+  return out;
+}
+function strengthInput() {
+  const loadByDay = {};
+  let first = null;
+  for (const s of db.sessions) {
+    const d = sessionDay(s), l = sessionLoad(s);
+    if (l != null) loadByDay[d] = (loadByDay[d] ?? 0) + l;
+    if (s.sets.length && (first === null || d < first)) first = d;
+  }
+  return { loadByDay, firstLogDay: first };
+}
+function allDays() {
+  const days = healthDays();
+  const { loadByDay } = strengthInput();
+  for (const [d, l] of Object.entries(loadByDay)) (days[d] ??= {}).strengthLoad = l;
+  return days;
+}
+const assessNow = () => E.assess({ today: today(), days: allDays(), firstLogDay: strengthInput().firstLogDay, sick: isSick(), sleepTarget: sleepTarget() });
+const hasAny = field => Object.values(healthDays()).some(d => d[field] != null);
+const workouts = () => health.imported?.workouts ?? [];
+
+// ============================================================ formatting
+
+const num = (v, d) => v.toLocaleString(undefined, { minimumFractionDigits: d, maximumFractionDigits: d });
+const formatted = (v, d, unit) => (v == null || !isFinite(v) ? "—" : `${num(v, d)} ${unit}`);
+const kgText = n => (Math.round(n * 100) / 100).toLocaleString();
+const dayText = k => E.keyToDate(k).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" });
+const longDate = ms => new Date(ms).toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+const shortDate = ms => new Date(ms).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+const timeText = ms => new Date(ms).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+const durationText = min => { const hr = Math.floor(min / 60), m = Math.round(min % 60); return hr ? `${hr} hr ${m} min` : `${m} min`; };
 function weightText(set) {
   const ex = exById(set.exerciseID);
-  if (ex?.kind === "bodyweight") return set.weightKg > 0 ? `bodyweight +${kg(set.weightKg)} kg` : "bodyweight";
-  return `${kg(set.weightKg)} kg` + (ex?.perArm ? " per arm" : "");
+  if (ex?.kind === "bodyweight") return set.weightKg > 0 ? `bodyweight +${kgText(set.weightKg)} kg` : "bodyweight";
+  return `${kgText(set.weightKg)} kg` + (ex?.perArm ? " per arm" : "");
 }
-const describe = set => `${exById(set.exerciseID)?.name ?? "?"}: ${set.reps} reps, ${weightText(set)}`;
-const load = s => (s.durationMinutes != null && s.effort != null) ? s.durationMinutes * s.effort : null;
+/** Exercise.describe in ProgressScreen.swift */
+function describeRecord(ex, r) {
+  return ex.kind === "bodyweight" ? `${r.reps} reps` + (r.weightKg > 0 ? ` +${kgText(r.weightKg)} kg` : "")
+                                  : `${kgText(r.weightKg)} kg${ex.perArm ? " per arm" : ""} × ${r.reps}`;
+}
+const firstWeekday = (() => {
+  try { const l = new Intl.Locale(navigator.language); return (l.getWeekInfo?.() ?? l.weekInfo)?.firstDay ?? 1; } catch { return 1; }
+})();
 
-// ---------- import (same validation and merge rules as the app) ----------
+// ============================================================ metrics (Metric enum in DetailViews.swift)
+
+const METRICS = {
+  sleep: { field: "sleepHours", title: "Sleep", short: "Sleep", unit: "h", digits: 1, color: "sleep", polarity: 1, glyph: "☾", what: "sleep",
+    about: "Asleep time only (core, deep, REM and unspecified asleep), not time in bed. Overlapping records from iPhone and Apple Watch are merged, and each night counts for the day you wake up. Sleep is 30% of recovery: hours ÷ your sleep target × 100." },
+  restingHR: { field: "restingHR", title: "Resting heart rate", short: "Resting HR", unit: "bpm", digits: 0, color: "heart", polarity: -1, glyph: "♥", what: "resting heart rate",
+    about: "Apple Watch's daily resting heart rate. Lower than your usual tends to mean better recovery. It is 30% of recovery: 50 at your 28-day average, ±25 per standard deviation, inverted." },
+  hrv: { field: "hrvMs", title: "HRV (SDNN)", short: "HRV", unit: "ms", digits: 0, color: "hrv", polarity: 1, glyph: "∿", what: "HRV",
+    about: "Heart rate variability (SDNN), the daily average of Apple Watch readings. Higher than your usual tends to mean better recovery. It is 40% of recovery: 50 at your 28-day average, ±25 per standard deviation." },
+  heartRate: { field: "heartRate", title: "Heart rate (daily average)", short: "Heart rate", unit: "bpm", digits: 0, color: "heart", polarity: 0, glyph: "♡", what: "heart rate",
+    about: "Average of all heart rate readings that day. Shown for context only; it doesn't affect the recommendation." },
+  energy: { field: "activeEnergyKcal", title: "Active energy", short: "Energy", unit: "kcal", digits: 0, color: "energy", polarity: 0, glyph: "🔥", what: "active energy", bars: true,
+    about: "Active energy from iPhone and Apple Watch. The Health export lists both, so each day keeps its larger source instead of adding them. Today is a partial day. The 7-day average ÷ 28-day average is the activity load ratio." },
+};
+const KIND_STYLE = { hrv: { color: "hrv", glyph: "∿", short: "HRV" }, restingHR: { color: "heart", glyph: "♥", short: "Resting HR" }, sleep: { color: "sleep", glyph: "☾", short: "Sleep" } };
+const ADVICE_STYLE = { doMore: { tone: "good", glyph: "↑" }, keepSteady: { tone: "okay", glyph: "=" }, doLess: { tone: "low", glyph: "↓" }, rest: { tone: "rest", glyph: "☾" } };
+const mf = (m, v) => formatted(v, m.digits, m.unit);
+
+// ============================================================ DOM helpers
+
+function h(tag, props, ...kids) {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(props ?? {})) {
+    if (v == null || v === false) continue;
+    if (k.startsWith("on")) n[k] = v;
+    else if (k === "class") n.className = v;
+    else if (k === "style") n.style.cssText = v;
+    else if (k === "value" || k === "checked" || k === "disabled" || k === "selected") n[k] = v;
+    else n.setAttribute(k, v === true ? "" : v);
+  }
+  n.append(...kids.flat(Infinity).filter(x => x != null && x !== false));
+  return n;
+}
+const NS = "http://www.w3.org/2000/svg";
+function s(tag, attrs, ...kids) {
+  const n = document.createElementNS(NS, tag);
+  for (const [k, v] of Object.entries(attrs ?? {})) if (v != null) n.setAttribute(k, v);
+  n.append(...kids.filter(Boolean));
+  return n;
+}
+const cssColor = c => `var(--${c})`;
+function card(...kids) { return h("section", { class: "card" }, ...kids); }
+function tapCard(onclick, label, ...kids) { return h("button", { class: "card", type: "button", onclick, "aria-label": label }, ...kids); }
+function header(title, { color = "muted", glyph = "•", trailing, chevron } = {}) {
+  return h("div", { class: "card-head" },
+    h("span", { class: "chip-icon", style: `--c:${cssColor(color)}`, "aria-hidden": "true" }, glyph),
+    h("h3", null, title), trailing && h("span", { class: "trailing" }, trailing), chevron && h("span", { class: "chev", "aria-hidden": "true" }, "›"));
+}
+const caption = t => h("p", { class: "caption" }, t);
+const tile = (title, value, detail) => h("div", { class: "tile" }, h("small", null, title), h("b", null, value), detail && h("small", null, detail));
+function segmented(options, value, onpick, label) {
+  return h("div", { class: "segmented", role: "group", "aria-label": label },
+    options.map(([v, text]) => h("button", { type: "button", "aria-pressed": String(v === value), onclick: () => onpick(v) }, text)));
+}
+function stepper(id, value, step, min, max, label) {
+  const input = h("input", { id, type: "number", inputmode: step % 1 ? "decimal" : "numeric", min, max, step, value, "aria-label": label });
+  const nudge = d => { input.value = String(Math.min(max, Math.max(min, Math.round(((+input.value || 0) + d) / step) * step))); input.dispatchEvent(new Event("change", { bubbles: true })); };
+  return h("div", { class: "stepper" },
+    h("button", { type: "button", "aria-label": `Decrease ${label}`, onclick: () => nudge(-step) }, "−"), input,
+    h("button", { type: "button", "aria-label": `Increase ${label}`, onclick: () => nudge(step) }, "+"));
+}
+function toast(text, ms = 2600) {
+  const t = $("toast"); t.textContent = text; t.classList.add("show");
+  clearTimeout(toast.timer); toast.timer = setTimeout(() => t.classList.remove("show"), ms);
+}
+
+/** Progress ring; `progress` null draws an empty dashed ring. */
+function ring(progress, color, size, stroke, inner) {
+  const r = 50 - stroke / 2, c = 2 * Math.PI * r;
+  const svg = s("svg", { viewBox: "0 0 100 100", "aria-hidden": "true" },
+    s("circle", { cx: 50, cy: 50, r, fill: "none", stroke: cssColor(color), "stroke-opacity": progress == null ? 0.35 : 0.18, "stroke-width": stroke,
+                  "stroke-dasharray": progress == null ? "3 5" : null }),
+    progress != null && s("circle", { cx: 50, cy: 50, r, fill: "none", stroke: cssColor(color), "stroke-width": stroke, "stroke-linecap": "round",
+                                      "stroke-dasharray": `${c * Math.min(1, Math.max(0, progress))} ${c}`, transform: "rotate(-90 50 50)" }));
+  return h("div", { class: "ring", style: `width:${size}px;height:${size}px` }, svg, h("div", { class: "inner" }, inner));
+}
+
+/**
+ * Line or bar chart over `keys` (day or week keys). Tap or arrow keys select a point; the callout shows its value.
+ * Options: values {key: number}, color, bars, band {mean, sd}, zones (load ratio), axes, height, format, label, title(key).
+ */
+function chart(o) {
+  const W = 340, H = o.height ?? 56, left = o.axes ? 34 : 2, right = 4, top = 8, bottom = o.axes ? 18 : 2;
+  const pts = o.keys.map((k, i) => ({ k, i, v: o.values[k] })).filter(p => p.v != null && isFinite(p.v));
+  const vs = pts.map(p => p.v);
+  let lo, hi;
+  if (o.zones) { lo = 0; hi = Math.max(2, Math.max(...vs) + 0.1); }
+  else if (o.bars) { lo = 0; hi = Math.max(...vs, 0) * 1.1 || 1; }
+  else {
+    const ext = [...vs];
+    if (o.band?.sd) ext.push(o.band.mean - o.band.sd, o.band.mean + o.band.sd);
+    lo = Math.min(...ext); hi = Math.max(...ext);
+    const pad = (hi - lo) * 0.15 || Math.abs(hi) * 0.05 || 1;
+    lo -= pad; hi += pad;
+  }
+  const step = (W - left - right) / Math.max(o.keys.length, 1);
+  const x = i => left + step * (i + 0.5);
+  const y = v => top + (H - top - bottom) * (1 - (v - lo) / (hi - lo));
+  const color = cssColor(o.color);
+  const svg = s("svg", { viewBox: `0 0 ${W} ${H}`, tabindex: "0", role: "img", "aria-label": `${o.label}. Tap or use arrow keys for values.` });
+  if (o.zones) for (const [a, b, c] of [[0, 1.3, "good"], [1.3, 1.5, "okay"], [1.5, hi, "low"]])
+    svg.append(s("rect", { x: left, width: W - left - right, y: y(Math.min(b, hi)), height: Math.max(0, y(a) - y(Math.min(b, hi))), fill: cssColor(c), "fill-opacity": 0.12 }));
+  if (o.band?.sd && !o.bars)
+    svg.append(s("rect", { x: left, width: W - left - right, y: y(o.band.mean + o.band.sd), height: y(o.band.mean - o.band.sd) - y(o.band.mean + o.band.sd), fill: color, "fill-opacity": 0.14, rx: 4 }));
+  if (o.bars) {
+    const bw = Math.max(step * 0.62, 1.5);
+    for (const p of pts) svg.append(s("rect", { x: x(p.i) - bw / 2, y: y(p.v), width: bw, height: Math.max(0.5, y(lo) - y(p.v)), rx: Math.min(3, bw / 2), fill: color,
+                                                "fill-opacity": o.dimAllButLast && p.i < o.keys.length - 1 ? 0.55 : 1 }));
+  } else if (pts.length) {
+    svg.append(s("path", { d: pts.map((p, j) => `${j ? "L" : "M"}${x(p.i).toFixed(1)} ${y(p.v).toFixed(1)}`).join(""), fill: "none", stroke: color, "stroke-width": 2.5, "stroke-linejoin": "round", "stroke-linecap": "round" }));
+    if (pts.length <= 31) for (const p of pts) svg.append(s("circle", { cx: x(p.i), cy: y(p.v), r: 2.4, fill: color }));
+  }
+  if (o.axes && pts.length) {
+    const fmtAxis = v => (Math.abs(v) >= 100 ? Math.round(v) : Math.round(v * 10) / 10).toLocaleString();
+    for (const v of o.zones ? [1, 1.5] : [Math.min(...vs), Math.max(...vs)])
+      svg.append(s("text", { x: left - 4, y: y(v) + 3, "text-anchor": "end" }, document.createTextNode(fmtAxis(v))));
+    const label = k => E.keyToDate(k).toLocaleDateString(undefined, { day: "numeric", month: "short" });
+    svg.append(s("text", { x: x(0), y: H - 4, "text-anchor": "start" }, document.createTextNode(label(o.keys[0]))));
+    svg.append(s("text", { x: x(o.keys.length - 1), y: H - 4, "text-anchor": "end" }, document.createTextNode(label(o.keys[o.keys.length - 1]))));
+  }
+  const sel = s("g", { visibility: "hidden" },
+    s("line", { y1: top, y2: H - bottom, stroke: color, "stroke-width": 1.5, "stroke-dasharray": "3 3" }),
+    s("circle", { r: 5, fill: color, stroke: "var(--card)", "stroke-width": 2 }));
+  svg.append(sel);
+  const hint = o.hint ?? "Tap a day for its value.";
+  const callout = h("p", { class: "callout", "aria-live": "polite" }, o.axes ? hint : "");
+  let current = -1;
+  function pick(j) {
+    current = j;
+    if (j < 0) { sel.setAttribute("visibility", "hidden"); callout.textContent = o.axes ? hint : ""; return; }
+    const p = pts[j];
+    sel.setAttribute("visibility", "visible");
+    sel.firstChild.setAttribute("x1", x(p.i)); sel.firstChild.setAttribute("x2", x(p.i));
+    sel.lastChild.setAttribute("cx", x(p.i)); sel.lastChild.setAttribute("cy", y(p.v));
+    callout.textContent = `${(o.title ?? dayText)(p.k)}: ${o.format(p.v)}`;
+  }
+  if (o.axes) {   // small charts sit inside tappable cards, where a tap opens the detail page instead
+    svg.addEventListener("click", ev => {
+      if (!pts.length) return;
+      const r = svg.getBoundingClientRect(), px = (ev.clientX - r.left) / r.width * W;
+      let j = 0;
+      pts.forEach((p, k) => { if (Math.abs(x(p.i) - px) < Math.abs(x(pts[j].i) - px)) j = k; });
+      pick(j === current ? -1 : j);
+    });
+    svg.addEventListener("keydown", ev => {
+      if (!pts.length) return;
+      if (ev.key === "ArrowRight") { pick(Math.min(pts.length - 1, current + 1)); ev.preventDefault(); }
+      if (ev.key === "ArrowLeft") { pick(current < 0 ? pts.length - 1 : Math.max(0, current - 1)); ev.preventDefault(); }
+      if (ev.key === "Escape") pick(-1);
+    });
+  } else {
+    svg.removeAttribute("tabindex");
+    svg.setAttribute("aria-hidden", "true");
+  }
+  return h("div", { class: "chart" }, svg, o.axes && callout);
+}
+
+/** Load ratio on a 0–2 scale with green/yellow/red zones (LoadGauge). */
+function gauge(ratio) {
+  const pct = v => `${Math.min(100, v / 2 * 100)}%`;
+  return h("div", { class: "gauge-wrap", "aria-hidden": "true" },
+    h("div", { class: "gauge" }, h("i", { style: "width:65%;background:var(--good)" }), h("i", { style: "width:10%;background:var(--okay)" }), h("i", { style: "width:25%;background:var(--low)" })),
+    h("div", { class: "gauge-marker", style: `left:${pct(ratio)}` }),
+    h("div", { class: "gauge-labels" }, h("span", null, "0"), h("span", null, "1.3"), h("span", null, "2×")));
+}
+
+// ============================================================ sheet (a stack of detail pages in one <dialog>)
+
+const sheet = { stack: [] };
+function openSheet(title, render) {
+  sheet.stack.push({ title, render });
+  drawSheet();
+  if (!$("sheet").open) $("sheet").showModal();
+  $("sheet").scrollTop = 0;
+}
+function drawSheet() {
+  const top = sheet.stack[sheet.stack.length - 1];
+  if (!top) return;
+  $("sheet-title").textContent = top.title;
+  $("sheet-back").style.visibility = sheet.stack.length < 2 ? "hidden" : "visible";   // keeps its grid slot so the title stays centred
+  const scroll = $("sheet").scrollTop;
+  $("sheet-body").replaceChildren(h("div", { class: "stack" }, top.render()));
+  $("sheet").scrollTop = scroll;
+}
+function replaceSheet(render) { const top = sheet.stack[sheet.stack.length - 1]; if (top) { top.render = render; drawSheet(); } }
+function popSheet() {
+  sheet.stack.pop();
+  if (sheet.stack.length) drawSheet(); else $("sheet").close();
+}
+$("sheet-back").onclick = popSheet;
+$("sheet-done").onclick = () => $("sheet").close();
+$("sheet").addEventListener("close", () => { if (!$("sheet").open) sheet.stack = []; });   // fires async; a sheet may have reopened
+$("sheet").addEventListener("click", e => { if (e.target === $("sheet")) $("sheet").close(); });   // tap on the backdrop
+
+// ============================================================ shared cards
+
+function recommendationCard(a, onopen) {
+  let r, title, glyph, color, detail = null;
+  if (a.status === "recommendation") {
+    const st = ADVICE_STYLE[a.advice];
+    color = a.advice === "rest" ? "rest" : a.recovery != null ? E.band(a.recovery) : st.tone;
+    r = a.recovery != null ? a.recovery / 100 : 1; title = E.ADVICE[a.advice]; glyph = st.glyph;
+    if (a.recovery != null) detail = `Recovery ${Math.round(a.recovery)}`;
+  } else if (a.status === "buildingBaseline") {
+    color = "sleep"; r = a.baselineDays / 14; title = "Building your baseline"; glyph = "⧗"; detail = `${a.baselineDays}/14 days`;
+  } else {
+    color = "muted"; r = null; title = "Not enough data today"; glyph = "?";
+  }
+  const label = a.status === "recommendation" ? `Recommendation: ${title}` + (detail ? `. ${detail} out of 100` : "") : title + (detail ? ` (${detail})` : "");
+  const kids = [
+    h("div", { style: "display:flex;justify-content:center", role: "img", "aria-label": label },
+      ring(r, color, 210, 9, [h("span", { class: "glyph", style: `color:${cssColor(color)}` }, glyph), h("span", { class: "big" }, title), detail && caption(detail)])),
+    a.status === "buildingBaseline" && caption("Strain needs 14 of the previous 28 days with at least two of sleep, resting heart rate and HRV before it recommends anything. Import your Apple Health data, or fill in past days with the check-in, to get there sooner."),
+    a.reasons.map(t => h("p", { class: "reason" }, h("span", { class: "mark", "aria-hidden": "true" }, "↳"), t)),
+    a.notes.map(t => h("p", { class: "note" }, h("span", { "aria-hidden": "true" }, "ⓘ"), t)),
+    onopen && h("span", { class: "see", "aria-hidden": "true" }, "See breakdown ›"),
+  ];
+  return onopen ? tapCard(onopen, `${label}. Shows details`, kids) : card(kids);
+}
+
+function componentRings(components, onopen) {
+  const word = sc => (sc >= 67 ? "Strong" : sc >= 34 ? "Fair" : "Low") + ` · ${Math.round(sc)}`;
+  return tapCard(onopen, "Recovery parts. Shows details",
+    header("Recovery", { color: "recovery", glyph: "⚡", chevron: true }),
+    h("div", { class: "rings" }, E.KINDS.map(k => {
+      const c = components.find(x => x.kind === k), st = KIND_STYLE[k];
+      return h("div", null,
+        ring(c ? c.score / 100 : null, st.color, 72, 10, h("span", { style: `color:${cssColor(st.color)};font-size:20px` }, st.glyph)),
+        h("b", { style: "font-size:13px" }, st.short), caption(c ? word(c.score) : "No data"));
+    })));
+}
+
+function loadCard(load, onopen) {
+  const ratio = E.loadRatio(load);
+  const source = load.strengthRatio == null ? "activity" : load.activityRatio == null ? "strength log" : load.strengthRatio > load.activityRatio ? "strength log" : "activity";
+  const kids = [header("Training load", { color: "load", glyph: "🔥", trailing: "last 7 days vs 4 weeks", chevron: !!onopen })];
+  if (ratio != null) {
+    const st = E.loadState(ratio);
+    kids.push(gauge(ratio), h("p", { style: `text-align:center;font-weight:700;color:${cssColor(st.tone)}` }, st.text),
+              h("p", { class: "caption", style: "text-align:center" }, `${num(ratio, 2)}× usual · from ${source}`));
+  } else {
+    kids.push(h("p", { style: "font-weight:700" }, "No load data yet"), caption("Needs active energy data or 14 days of strength log history."));
+  }
+  return onopen ? tapCard(onopen, `Training load${ratio != null ? `: ${E.loadState(ratio).text}` : ""}. Shows details`, kids) : card(kids);
+}
+
+function noDataHelp(what) {
+  return h("div", null, h("b", { style: "font-size:15px" }, "No data found"),
+    caption(`No ${what} in the last ${HISTORY_DAYS} days. Import your Apple Health export in Settings, or type it in the check-in on Today.`));
+}
+
+function metricCard(m, days) {
+  const t = today(), value = days[t]?.[m.field];
+  const base = E.baseline(Array.from({ length: 28 }, (_, i) => days[E.shiftKey(t, -(i + 1))]?.[m.field]).filter(v => v != null));
+  const keys = E.lastDays(t, 14);
+  const values = Object.fromEntries(keys.map(k => [k, days[k]?.[m.field]]));
+  const kids = [header(m.short, { color: m.color, glyph: m.glyph, chevron: true })];
+  if (!hasAny(m.field)) kids.push(noDataHelp(m.what));
+  else {
+    kids.push(chart({ keys, values, color: m.color, bars: m.bars, band: m.bars ? null : base, height: 60, format: v => mf(m, v), label: m.title }));
+    if (value == null) kids.push(h("span", { class: "delta" }, "– No data today"));
+    else if (m.bars) kids.push(h("span", { class: "delta" }, "◷ So far today"));
+    else if (base) {
+      const d = E.direction(base, value), good = d * m.polarity;
+      kids.push(h("span", { class: "delta", style: `--tone:${good > 0 ? "var(--good)" : good < 0 ? "var(--low)" : "var(--muted)"}` },
+        d > 0 ? "↑ Above usual" : d < 0 ? "↓ Below usual" : "= Usual"));
+    }
+    kids.push(caption([value != null && mf(m, value), base && `usual ${mf(m, base.mean)}`, m === METRICS.sleep && `target ${formatted(sleepTarget(), 1, "h")}`].filter(Boolean).join(" · ")));
+  }
+  return tapCard(() => openSheet(m.short, () => metricDetail(m, 28)), `${m.title}${value != null ? `: ${mf(m, value)}` : ""}. Shows details`, kids);
+}
+
+// ============================================================ Today
+
+function nagBanner() {
+  const n = meta.unexported || 0;
+  const due = !meta.dismissedAt || n >= NAG_AFTER || Date.now() - meta.dismissedAt > WEEK;
+  if (!due) return null;
+  return h("section", { class: "banner", "aria-labelledby": "nag-title" },
+    h("h2", { id: "nag-title" }, "Your data could be lost"),
+    h("p", null, "It's saved only in this browser. " + (n ? `${n} change${n === 1 ? " isn't" : "s aren't"} in a backup yet.` : "")),
+    h("div", { class: "row" },
+      h("button", { class: "btn primary", type: "button", onclick: exportBackup }, "Save a backup"),
+      h("a", { class: "btn", href: "#settings" }, "Keep it safer"),
+      h("button", { class: "btn quiet", type: "button", onclick: () => { meta.dismissedAt = Date.now(); meta.unexported = Math.min(n, NAG_AFTER - 1); save(); refresh(); } }, "Later")));
+}
+
+function renderToday() {
+  const a = assessNow(), days = allDays(), t = today();
+  const hd = healthDays(), todayValues = hd[t] ?? {};
+  const sick = h("input", { type: "checkbox", class: "switch", checked: isSick(), id: "sick",
+    onchange: e => { prefs.sickDay = e.target.checked ? today() : ""; changed(false); } });
+  return [
+    nagBanner(),
+    !Object.keys(hd).length && h("section", { class: "card" },
+      h("h2", null, "Add your health numbers"),
+      h("p", null, "The recommendation uses sleep, resting heart rate and HRV. A browser can't read Apple Health directly, so import the file the Health app exports, or type the numbers in."),
+      h("div", { class: "row" },
+        h("button", { class: "btn primary", type: "button", onclick: () => openSheet("Import from Apple Health", importSheet) }, "Import from Apple Health"),
+        h("button", { class: "btn", type: "button", onclick: () => openSheet("Check-in", () => checkinSheet(t)) }, "Type them in"))),
+    recommendationCard(a, () => openSheet("Recovery", recoveryDetail)),
+    card(h("label", { class: "check", for: "sick" }, h("span", null, "✚ I'm sick, sore or injured"), sick), caption("Turns back off tomorrow.")),
+    componentRings(a.components, () => openSheet("Recovery", recoveryDetail)),
+    loadCard(a.load, () => openSheet("Training load", () => loadDetail(28))),
+    h("div", { class: "grid2" }, ["sleep", "restingHR", "hrv", "energy"].map(k => metricCard(METRICS[k], days))),
+    tapCard(() => openSheet("Check-in", () => checkinSheet(t)), "Check-in: type or correct a day's numbers",
+      header("Check-in", { color: "recovery", glyph: "✎", chevron: true }),
+      caption(["sleepHours", "restingHR", "hrvMs"].some(f => todayValues[f] != null)
+        ? "Type or correct a day's numbers. Typed numbers replace imported ones for that day."
+        : "No sleep, resting heart rate or HRV for today yet. Tap to type them from the Health app.")),
+    tapCard(() => openSheet("How this works", howItWorks), "How this works", header("How this works", { glyph: "?", chevron: true })),
+  ];
+}
+
+function recoveryDetail() {
+  const a = assessNow();
+  const rawLine = (k, c) => {
+    const [d, u] = k === "sleep" ? [1, "h"] : k === "hrv" ? [0, "ms"] : [0, "bpm"];
+    if (k === "sleep") return `Last night ${formatted(c.value, d, u)} · target ${formatted(sleepTarget(), 1, "h")}`;
+    if (c.baselineMean == null) return `Today ${formatted(c.value, d, u)}`;
+    return `Today ${formatted(c.value, d, u)} · usual ${formatted(c.baselineMean, d, u)}` + (c.baselineSD != null ? ` ± ${formatted(c.baselineSD, d, u)}` : "");
+  };
+  const band = (range, text, tone) => h("p", { class: "row", style: "gap:10px" },
+    h("span", { style: `width:10px;height:10px;border-radius:50%;background:var(--${tone})`, "aria-hidden": "true" }), h("b", { style: "width:64px" }, range), text);
+  return [
+    recommendationCard(a),
+    E.KINDS.map(k => {
+      const c = a.components.find(x => x.kind === k), st = KIND_STYLE[k];
+      return card(h("div", { class: "row", style: "gap:16px;flex-wrap:nowrap" },
+        ring(c ? c.score / 100 : null, st.color, 70, 10, h("b", null, c ? String(Math.round(c.score)) : "—")),
+        h("div", { class: "stack", style: "gap:4px" }, h("h3", null, E.KIND_NAME[k]), caption(`Weight ${E.WEIGHT[k] * 100}% of recovery`),
+          c ? h("p", null, rawLine(k, c)) : h("p", { class: "hint" }, "No data today. The other parts are re-weighted."))));
+    }),
+    card(header("How the score turns into advice", { glyph: "ⓘ" }),
+      band("67–100", "Strong: Do more", "good"), band("34–66", "Fair: Keep it steady", "okay"), band("0–33", "Low: Do less", "low"),
+      caption("A load ratio above 1.3 makes the advice one level easier; above 1.5 it is always Do less. Missing parts are re-weighted.")),
+  ];
+}
+
+function loadChart(keys, height) {
+  const days = allDays(), first = strengthInput().firstLogDay;
+  const values = Object.fromEntries(keys.map(k => [k, E.loadRatio(E.loadResult(k, days, first))]).filter(([, v]) => v != null));
+  if (!Object.keys(values).length) return caption("No load ratio yet. It needs active energy data or 14 days of strength log history.");
+  return [chart({ keys, values, color: "load", zones: true, axes: true, height, label: "Load ratio", format: v => `${num(v, 2)}× · ${E.loadState(v).text}` }),
+          h("div", { class: "legend" }, [["Balanced", "good"], ["Above 1.3", "okay"], ["Above 1.5", "low"]].map(([t, c]) => h("span", null, h("i", { style: `--c:var(--${c})` }), t)))];
+}
+
+function loadDetail(range) {
+  const load = E.loadResult(today(), allDays(), strengthInput().firstLogDay);
+  const ratioText = r => (r == null ? "Not available" : `${num(r, 2)}×`);
+  return [
+    loadCard(load),
+    card(header("Today's ratios", { color: "load", glyph: "÷" }),
+      h("div", { class: "tiles" }, tile("Activity ratio", ratioText(load.activityRatio), "7-day ÷ 28-day energy"),
+        tile("Strength ratio", ratioText(load.strengthRatio), "7-day ÷ 28-day minutes × effort")),
+      caption(load.strengthRatio == null ? "Strength ratio needs 14 days of log history and sessions with duration and effort." : "The higher of the two is the load ratio.")),
+    segmented([[7, "7 days"], [28, "28 days"], [90, "90 days"]], range, v => replaceSheet(() => loadDetail(v)), "Range"),
+    card(header("Load ratio history", { color: "load", glyph: "◔" }), loadChart(E.lastDays(today(), range), 220)),
+    card(header("What the zones mean", { glyph: "ⓘ" }),
+      h("p", null, "Up to 1.3: your last week matches your usual training. Above 1.3: the advice becomes one level easier. Above 1.5: always Do less. Uses complete days ending yesterday.")),
+  ];
+}
+
+function metricDetail(m, range) {
+  const days = allDays(), keys = E.lastDays(today(), range);
+  const values = Object.fromEntries(keys.map(k => [k, days[k]?.[m.field]]).filter(([, v]) => v != null));
+  const entries = Object.entries(values), base = E.baseline(entries.map(([, v]) => v));
+  const kids = [
+    segmented([[7, "7 days"], [28, "28 days"], [90, "90 days"]], range, v => replaceSheet(() => metricDetail(m, v)), "Range"),
+    card(header(m.title, { color: m.color, glyph: m.glyph }),
+      entries.length ? chart({ keys, values, color: m.color, bars: m.bars, band: m.bars ? null : base, axes: true, height: 220, format: v => mf(m, v), label: m.title,
+                               hint: "Tap a day to see its value. Tap it again to clear." + (m.bars ? "" : " Shaded band: your usual range.") })
+                     : noDataHelp(m.what)),
+  ];
+  if (base && entries.length) {
+    const latest = entries[entries.length - 1];
+    const low = entries.reduce((a, b) => (b[1] < a[1] ? b : a)), high = entries.reduce((a, b) => (b[1] > a[1] ? b : a));
+    kids.push(card(header(`Last ${range} days`, { color: m.color, glyph: "≡" }), h("div", { class: "tiles" },
+      tile("Latest", mf(m, latest[1]), dayText(latest[0])), tile("Average", mf(m, base.mean)),
+      tile("Lowest", mf(m, low[1]), dayText(low[0])), tile("Highest", mf(m, high[1]), dayText(high[0])),
+      base.sd > 0 && !m.bars && tile("Usual range", `${mf(m, base.mean - base.sd)} – ${mf(m, base.mean + base.sd)}`, "average ± 1 SD"),
+      tile("Days with data", `${entries.length} of ${range}`),
+      m === METRICS.sleep && tile("Sleep target", mf(m, sleepTarget()), `${entries.filter(([, v]) => v >= sleepTarget()).length} nights reached it`))));
+  }
+  kids.push(card(header("About this metric", { glyph: "ⓘ" }), h("p", null, m.about)));
+  return kids;
+}
+
+function howItWorks() {
+  const sec = (title, ...paras) => card(h("h3", null, title), paras.map(p => h("p", null, p)));
+  return [
+    card(h("p", null, h("b", null, "These are adjustable training heuristics, not medical advice. They can't diagnose anything. If you feel unwell, rest and talk to a health professional."))),
+    sec("Baseline", "Your baseline is the previous 28 days, not counting today. Strain only recommends once at least 14 of those days have at least two of HRV, resting heart rate and sleep. Until then it shows “Building your baseline (X/14 days)”."),
+    sec("Recovery (0–100)", "HRV, 40%: 50 at your baseline average, +25 for each standard deviation above it, −25 for each below.",
+      "Resting heart rate, 30%: the same scale, inverted. Lower than usual scores higher.",
+      "Sleep, 30%: last night's asleep hours ÷ your sleep target × 100. Only asleep stages count, not time in bed or awake. Sleep counts for the day you wake up.",
+      "Each part is limited to 0–100. If one is missing, the others are re-weighted. With fewer than two, there's no score. If your baseline doesn't vary at all, that part scores 50."),
+    sec("Load", "Uses complete days ending yesterday.", "Activity ratio = 7-day average active energy ÷ 28-day average.",
+      "Strength ratio = 7-day average of (session minutes × effort) ÷ 28-day average. Rest days count as 0. Ignored until you have 14 days of log history, or if the 28-day average is 0.",
+      "Load ratio = the higher of the two. If neither exists, the recommendation uses recovery alone and says so."),
+    sec("Result", "Recovery 67 or more: Do more. Recovery 34 up to 67: Keep it steady. Recovery below 34: Do less.",
+      "Load ratio above 1.3: one level easier. Above 1.5: always Do less.", "“I'm sick, sore or injured” overrides everything: Rest today."),
+    sec("Where the numbers come from", "The iPhone app reads Apple Health directly. A browser can't, so the web version uses the file the Health app exports, plus anything you type in the check-in. Typed numbers replace imported ones for that day."),
+    sec("Privacy", "Strain has no servers, accounts or tracking. The web version reads your files inside this browser and keeps everything on this device unless you save a backup."),
+  ];
+}
+
+/** Type or correct one day's health numbers. Blank fields fall back to the import. */
+function checkinSheet(day) {
+  const imported = health.imported?.days?.[day] ?? {}, manual = health.manual[day] ?? {};
+  const fields = [["sleepHours", "Sleep last night (hours asleep)", 0.1, 0, 24], ["restingHR", "Resting heart rate (bpm)", 1, 20, 220],
+                  ["hrvMs", "HRV (ms)", 1, 1, 400], ["activeEnergyKcal", "Active energy (kcal)", 1, 0, 10000], ["heartRate", "Average heart rate (bpm)", 1, 20, 220]];
+  const inputs = {};
+  return [
+    card(h("label", { class: "field" }, "Day", h("input", { type: "date", value: day, max: today(), onchange: e => e.target.value && replaceSheet(() => checkinSheet(e.target.value)) })),
+      caption("Find these in the Health app under Browse: Sleep, Heart (Resting Heart Rate, Heart Rate Variability) and Activity. Strain needs 14 past days with at least two of sleep, resting heart rate and HRV before it recommends, so you can fill in earlier days too.")),
+    card(fields.map(([f, label, step, min, max]) => {
+      inputs[f] = h("input", { type: "number", inputmode: "decimal", step, min, max, value: manual[f] ?? "",
+                               placeholder: imported[f] != null ? `${num(imported[f], step < 1 ? 1 : 0)} (imported)` : "" });
+      return h("label", { class: "field" }, label, inputs[f]);
+    })),
+    h("button", { class: "btn primary wide", type: "button", onclick: () => {
+      const entry = {};
+      for (const [f, label, , min, max] of fields) {
+        const raw = inputs[f].value.trim();
+        if (raw === "") continue;
+        const v = Number(raw);
+        if (!isFinite(v) || v < min || v > max) { toast(`${label.split(" (")[0]} must be between ${min} and ${max}.`); inputs[f].focus(); return; }
+        entry[f] = v;
+      }
+      if (Object.keys(entry).length) health.manual[day] = entry; else delete health.manual[day];
+      changed(); popSheet(); toast("Saved.");
+    } }, "Save"),
+    Object.keys(manual).length > 0 && caption("To go back to the imported numbers, clear the fields and save."),
+  ];
+}
+
+// ============================================================ Log
+
+let selected = null, logReps = null, logWeight = null;
+
+function renderLog() {
+  const active = db.exercises.filter(e => !e.isArchived);
+  if (!exById(selected) || exById(selected).isArchived) { selected = active[0]?.id ?? null; logReps = logWeight = null; }
+  const ex = exById(selected), last = ex && lastSetOf(ex.id);
+  if (logReps == null) { logReps = last?.reps ?? 10; logWeight = last?.weightKg ?? 0; }
+  const session = todaySession();
+  const add = (reps, weightKg, note) => {
+    let s = todaySession();
+    if (!s) { s = { id: uuid(), date: nowRef(), durationMinutes: null, effort: null, sets: [] }; db.sessions.push(s); }
+    s.sets.push({ id: uuid(), exerciseID: ex.id, reps, weightKg, note, createdAt: nowRef() });
+    changed(); toast(`Added: ${ex.name}, ${reps} reps.`);
+  };
+  return [
+    card(
+      active.length ? h("div", { class: "chips", role: "radiogroup", "aria-label": "Exercise" }, active.map(e =>
+        h("button", { type: "button", class: "chip", role: "radio", "aria-checked": String(e.id === selected),
+                      onclick: () => { selected = e.id; logReps = logWeight = null; refresh(); } }, e.name)))
+        : caption("No active exercises. Add one in Settings → Manage exercises."),
+      ex && [
+        h("label", { class: "field" }, "Reps", stepper("reps", logReps, 1, 0, 1000, "reps")),
+        h("label", { class: "field" }, ex.kind === "bodyweight" ? "Added weight (kg)" : ex.perArm ? "Weight per arm (kg)" : "Weight (kg)",
+          stepper("weight", logWeight, 0.5, 0, 1000, "weight")),
+        h("label", { class: "field" }, "Note", h("input", { id: "note", type: "text", maxlength: 200, placeholder: "optional" })),
+        last && caption(`Pre-filled from your last ${ex.name}: ${last.reps} reps, ${weightText(last)}, ${shortDate(refToMs(last.createdAt))}.`),
+        h("div", { class: "row" },
+          last && h("button", { class: "btn", type: "button", style: "flex:1", onclick: () => add(last.reps, last.weightKg, last.note) },
+            "↺ Repeat " + describeRecord(ex, { reps: last.reps, weightKg: last.weightKg })),
+          h("button", { class: "btn primary", type: "button", style: "flex:1", onclick: () => {
+            const reps = Math.round(+$("reps").value), weightKg = +$("weight").value;
+            if (!(reps >= 0 && reps <= 1000) || !(weightKg >= 0 && weightKg <= 1000)) { toast("Reps and weight must be between 0 and 1000."); return; }
+            logReps = reps; logWeight = weightKg;
+            add(reps, weightKg, $("note").value.trim());
+          } }, "+ Add set")),
+      ]),
+    card(h("h3", null, "Today's session"), session ? sessionDetails(session) : caption("No sets logged today yet.")),
+    tapCard(() => openSheet("Past sessions", pastSessions), "Past sessions", header("Past sessions", { glyph: "🗓", chevron: true })),
+  ];
+}
+// Keep typed values when the page redraws.
+document.addEventListener("change", e => { if (e.target.id === "reps") logReps = +e.target.value; if (e.target.id === "weight") logWeight = +e.target.value; });
+
+/** Duration, effort and the sets of one session (SessionDetails in LogView.swift). */
+function sessionDetails(session) {
+  const id = session.id;
+  return [
+    h("div", { class: "grid2" },
+      h("label", { class: "field" }, "Duration (min)", h("input", { type: "number", inputmode: "decimal", min: 0, max: 600, value: session.durationMinutes ?? "",
+        onchange: e => { const v = e.target.value === "" ? null : +e.target.value; if (v != null && !(v >= 0 && v <= 600)) { toast("Duration must be 0–600 minutes."); return; } session.durationMinutes = v; changed(); } })),
+      h("label", { class: "field" }, "Effort (1–10)", h("select", { onchange: e => { session.effort = e.target.value === "" ? null : +e.target.value; changed(); } },
+        h("option", { value: "" }, "Not set"), Array.from({ length: 10 }, (_, i) => h("option", { value: String(i + 1), selected: session.effort === i + 1 }, String(i + 1)))))),
+    sessionLoad(session) == null ? caption("Enter duration and effort so this session counts toward strength load.")
+                                 : caption(`Strength load ${num(sessionLoad(session), 0)} (minutes × effort).`),
+    h("div", { class: "list" }, [...session.sets].sort((a, b) => a.createdAt - b.createdAt).map(set =>
+      h("button", { class: "item", type: "button", onclick: () => openSheet(exById(set.exerciseID)?.name ?? "Set", () => setEditor(id, set.id)),
+                    "aria-label": `${exById(set.exerciseID)?.name ?? "Unknown"}, ${set.reps} reps, ${weightText(set)}${set.note ? `, ${set.note}` : ""}. Edit` },
+        h("span", { class: "grow" }, h("span", null, `${exById(set.exerciseID)?.name ?? "Unknown"} · ${set.reps} reps`),
+          h("small", null, [weightText(set), set.note].filter(Boolean).join(" · "))), h("span", { class: "chev", "aria-hidden": "true" }, "›")))),
+  ];
+}
+
+function setEditor(sessionId, setId) {
+  const session = db.sessions.find(s => s.id === sessionId), set = session?.sets.find(x => x.id === setId);
+  if (!set) return caption("This set was deleted.");
+  const bw = exById(set.exerciseID)?.kind === "bodyweight";
+  return [
+    card(h("label", { class: "field" }, "Reps", stepper("edit-reps", set.reps, 1, 0, 1000, "reps")),
+      h("label", { class: "field" }, bw ? "Added kg" : "kg", stepper("edit-weight", set.weightKg, 0.5, 0, 1000, "weight")),
+      h("label", { class: "field" }, "Note", h("input", { id: "edit-note", type: "text", maxlength: 200, value: set.note }))),
+    h("button", { class: "btn primary wide", type: "button", onclick: () => {
+      const reps = Math.round(+$("edit-reps").value), w = +$("edit-weight").value;
+      if (!(reps >= 0 && reps <= 1000) || !(w >= 0 && w <= 1000)) { toast("Reps and weight must be between 0 and 1000."); return; }
+      Object.assign(set, { reps, weightKg: w, note: $("edit-note").value.trim() });
+      changed(); popSheet();
+    } }, "Save"),
+    h("button", { class: "btn destructive wide", type: "button", onclick: () => {
+      if (!confirm(`Delete this set?\n${exById(set.exerciseID)?.name ?? "Set"}: ${set.reps} reps, ${weightText(set)}. This can't be undone.`)) return;
+      session.sets = session.sets.filter(x => x.id !== setId);
+      changed(); popSheet();
+    } }, "Delete set"),
+  ];
+}
+
+function pastSessions() {
+  const list = [...db.sessions].sort((a, b) => b.date - a.date);
+  if (!list.length) return caption("No sessions yet.");
+  return card(h("div", { class: "list" }, list.map(s => h("button", { class: "item", type: "button", onclick: () => openSheet("Session", () => sessionEditor(s.id)) },
+    h("span", { class: "grow" }, h("span", null, longDate(refToMs(s.date))),
+      h("small", null, `${plural(s.sets.length, "set")} · ${s.durationMinutes != null ? `${Math.round(s.durationMinutes)} min` : "no duration"} · effort ${s.effort ?? "not set"}`)),
+    h("span", { class: "chev", "aria-hidden": "true" }, "›")))));
+}
+
+function sessionEditor(id) {
+  const session = db.sessions.find(s => s.id === id);
+  if (!session) return caption("This session was deleted.");
+  const d = new Date(refToMs(session.date)), pad = n => String(n).padStart(2, "0");
+  const local = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  return [
+    card(h("label", { class: "field" }, "Date", h("input", { type: "datetime-local", value: local, onchange: e => {
+      const ms = new Date(e.target.value).getTime();
+      if (isFinite(ms)) { session.date = msToRef(ms); changed(); }
+    } })), sessionDetails(session)),
+    h("button", { class: "btn destructive wide", type: "button", onclick: () => {
+      if (!confirm(`Delete this session and its ${session.sets.length} sets? This can't be undone.`)) return;
+      db.sessions = db.sessions.filter(s => s.id !== id);
+      changed(); popSheet();
+    } }, "Delete session"),
+  ];
+}
+
+// ============================================================ Progress
+
+function weeklyPoints(ex, count) {
+  const totals = E.weeklyVolume(records(ex.id), ex.kind === "bodyweight", firstWeekday);
+  const thisWeek = E.weekStart(new Date(), firstWeekday);
+  const keys = Array.from({ length: count }, (_, i) => E.shiftKey(thisWeek, -7 * (count - 1 - i)));
+  return { keys, values: Object.fromEntries(keys.map(k => [k, totals[k] ?? 0])) };
+}
+
+function renderProgress() {
+  const used = db.exercises.filter(e => setsOf(e.id).length);
+  if (!used.length) return card(header("No progress yet", { color: "strength", glyph: "▮" }), caption("Log some sets and your progress shows up here."));
+  return used.map(ex => {
+    const recs = records(ex.id), top = E.best(recs, ex.kind === "bodyweight"), w = weeklyPoints(ex, 8);
+    return tapCard(() => openSheet(ex.name, () => exerciseDetail(ex.id)), `${ex.name}. Best ${top ? describeRecord(ex, top) : "none"}. Shows details`,
+      header(ex.name + (ex.isArchived ? " (archived)" : ""), { color: "strength", glyph: ex.kind === "bodyweight" ? "🤸" : "🏋", chevron: true }),
+      chart({ ...w, color: "strength", bars: true, height: 50, dimAllButLast: true, label: "Last 8 weeks", format: String }),
+      h("div", { class: "row", style: "justify-content:space-between" },
+        top && h("b", { style: "color:var(--energy);font-size:13px" }, "🏆 " + describeRecord(ex, top)),
+        caption(`${recs.reduce((a, r) => a + r.reps, 0)} reps total`)));
+  });
+}
+
+function exerciseDetail(id) {
+  const ex = exById(id);
+  if (!ex) return caption("This exercise was deleted.");
+  const recs = records(id), repsFirst = ex.kind === "bodyweight";
+  const pbs = E.personalBests(recs, repsFirst).reverse(), top = E.best(recs, repsFirst), w = weeklyPoints(ex, 12);
+  return [
+    card(h("div", { class: "stack", style: "gap:6px;align-items:center;text-align:center" }, h("span", { style: "font-size:44px", "aria-hidden": "true" }, "🏆"),
+      h("span", { class: "big" }, top ? describeRecord(ex, top) : "—"), caption("Best set"))),
+    h("div", { class: "grid2" }, card(h("b", { class: "big" }, String(recs.reduce((a, r) => a + r.reps, 0))), caption("Total reps")),
+      card(h("b", { class: "big" }, String(recs.length)), caption("Sets logged"))),
+    card(header(repsFirst ? "Weekly reps" : "Weekly volume", { color: "strength", glyph: "▮", trailing: "last 12 weeks" }),
+      chart({ ...w, color: "strength", bars: true, axes: true, height: 180, dimAllButLast: true, label: `Weekly ${repsFirst ? "reps" : "volume"} for the last 12 weeks`,
+              title: k => `Week of ${E.keyToDate(k).toLocaleDateString(undefined, { day: "numeric", month: "short" })}`,
+              format: v => (repsFirst ? `${v} reps` : `${num(v, 0)} kg volume`), hint: "Tap a week for its total." }),
+      !repsFirst && caption(`Volume = reps × kg${ex.perArm ? " per arm" : ""}.`)),
+    card(header("Personal bests", { color: "energy", glyph: "🏆" }), h("div", { class: "list" }, pbs.map((pb, i) =>
+      h("div", { class: "item", style: "cursor:default" },
+        h("span", { "aria-hidden": "true", style: i ? "filter:grayscale(1);opacity:.6" : "" }, "🏆"),
+        h("span", { class: "grow", style: i ? "" : "font-weight:700" }, h("span", { class: "sr" }, i === 0 ? "" : ""), describeRecord(ex, pb)), caption(shortDate(pb.date)))))),
+  ];
+}
+
+// ============================================================ Trends
+
+let trendRange = 28;
+function renderTrends() {
+  const days = allDays(), keys = E.lastDays(today(), trendRange);
+  return [
+    segmented([[7, "7 days"], [28, "28 days"], [90, "90 days"]], trendRange, v => { trendRange = v; refresh(); }, "Range"),
+    ["sleep", "restingHR", "hrv", "heartRate", "energy"].map(k => {
+      const m = METRICS[k];
+      const values = Object.fromEntries(keys.map(d => [d, days[d]?.[m.field]]).filter(([, v]) => v != null));
+      const base = E.baseline(Object.values(values));
+      return card(
+        h("button", { class: "item", type: "button", style: "padding:0", onclick: () => openSheet(m.short, () => metricDetail(m, trendRange)), "aria-label": `${m.title}. Shows details` },
+          header(m.title, { color: m.color, glyph: m.glyph, trailing: base && `avg ${mf(m, base.mean)}`, chevron: true })),
+        Object.keys(values).length
+          ? [chart({ keys, values, color: m.color, bars: m.bars, band: m.bars ? null : base, axes: true, height: 160, format: v => mf(m, v), label: m.title,
+                     hint: (m.bars ? "" : "Shaded band: your usual range · ") + "Tap a day for its value" })]
+          : noDataHelp(m.what));
+    }),
+    card(h("button", { class: "item", type: "button", style: "padding:0", onclick: () => openSheet("Training load", () => loadDetail(trendRange)), "aria-label": "Load ratio. Shows details" },
+        header("Load ratio", { color: "load", glyph: "◔", chevron: true })),
+      loadChart(keys, 190),
+      caption("Higher of activity and strength ratio, from complete days before each date.")),
+    workoutsCard(keys[0]),
+  ];
+}
+
+function workoutsCard(fromKey) {
+  const from = E.keyToDate(fromKey).getTime();
+  const list = workouts().filter(w => w.start >= from), longest = Math.max(1, ...list.map(w => w.durationMinutes || 0));
+  return card(header("Apple Watch workouts", { color: "recovery", glyph: "🏃", trailing: list.length ? `${list.length} in range` : null }),
+    !workouts().length ? noDataHelp("workouts") : !list.length && caption("No workouts in this range."),
+    h("div", { class: "list" }, list.map(w => h("button", { class: "item", type: "button", onclick: () => openSheet("Workout", () => workoutDetail(w, longest)),
+        "aria-label": `${w.name}, ${shortDate(w.start)}, ${durationText(w.durationMinutes)}. Shows details` },
+      h("span", { class: "grow" }, h("b", { style: "font-size:15px" }, w.name),
+        h("div", { class: "bar", style: `--c:var(--recovery);width:${Math.max(4, w.durationMinutes / longest * 100)}%`, "aria-hidden": "true" }),
+        h("small", null, [`${shortDate(w.start)} ${timeText(w.start)}`, durationText(w.durationMinutes), w.energyKcal != null && formatted(w.energyKcal, 0, "kcal")].filter(Boolean).join(" · "))),
+      h("span", { class: "chev", "aria-hidden": "true" }, "›")))));
+}
+
+function workoutDetail(w, longest) {
+  return [
+    card(h("div", { class: "stack", style: "gap:6px;align-items:center;text-align:center" }, h("span", { style: "font-size:44px", "aria-hidden": "true" }, "🏃"),
+      h("span", { class: "big" }, w.name), caption(longDate(w.start)))),
+    card(h("div", { class: "tiles" },
+      tile("Time", `${timeText(w.start)} – ${timeText(w.start + w.durationMinutes * 60e3)}`), tile("Duration", durationText(w.durationMinutes)),
+      tile("Active energy", w.energyKcal != null ? formatted(w.energyKcal, 0, "kcal") : "Not recorded"),
+      w.energyKcal != null && w.durationMinutes > 0 && tile("Per minute", formatted(w.energyKcal / w.durationMinutes, 1, "kcal"))),
+      caption("Duration compared with your longest workout in this range"),
+      h("div", { class: "bar-track", "aria-hidden": "true" }, h("div", { style: `width:${Math.max(3, w.durationMinutes / longest * 100)}%` }))),
+  ];
+}
+
+// ============================================================ Settings
+
+const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);  // iPadOS reports as a Mac
+const isAndroid = /Android/.test(navigator.userAgent);
+const installed = () => matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+let installPrompt = null;
+addEventListener("beforeinstallprompt", e => { e.preventDefault(); installPrompt = e; refresh(); });
+addEventListener("appinstalled", () => { installPrompt = null; toast("Strain is on your home screen."); refresh(); });
+
+async function install() {
+  if (installPrompt) {   // Chrome and Edge: one tap opens the browser's own install prompt
+    installPrompt.prompt();
+    const { outcome } = await installPrompt.userChoice;
+    if (outcome === "accepted") installPrompt = null;
+    refresh(); return;
+  }
+  openSheet("Add Strain to your phone", installSteps);
+}
+
+function installSteps() {
+  const share = h("b", null, "Share ", h("span", { "aria-hidden": "true" }, "⬆︎"));
+  const steps = isIOS
+    ? [["Tap ", share, " at the bottom of Safari (on iPad, at the top). In Chrome, tap ", share, " next to the address."],
+       ["Scroll down and tap ", h("b", null, "Add to Home Screen"), "."], ["Tap ", h("b", null, "Add"), ". Strain appears on your home screen like any app."]]
+    : isAndroid
+      ? [["Tap the ", h("b", null, "⋮"), " menu in Chrome."], ["Tap ", h("b", null, "Install app"), " (or ", h("b", null, "Add to Home screen"), ")."], ["Tap ", h("b", null, "Install"), "."]]
+      : [["Open this page on your phone. The quickest way: tap ", h("b", null, "Share link to Strain"), " in Settings and send it to yourself."],
+         ["On iPhone, use Safari's Share ⬆︎ → Add to Home Screen. On Android, use Chrome's ⋮ menu → Install app."]];
+  return [
+    card(h("ol", { class: "steps" }, steps.map(x => h("li", null, x)))),
+    card(h("h3", null, "Bring your data with you"),
+      h("p", null, isIOS
+        ? "On iPhone the home-screen app keeps its own data, separate from Safari. Before you add it, tap Save a backup. Then open Strain from your home screen and choose Settings → Restore from backup."
+        : "On this phone your data comes with you. On a new phone or browser, save a backup here and restore it there."),
+      h("button", { class: "btn primary", type: "button", onclick: exportBackup }, "Save a backup")),
+  ];
+}
+
+function dataWarning() {
+  const n = meta.unexported || 0;
+  return h("section", { class: "banner danger", role: "note", "aria-labelledby": "warn-title" },
+    h("h2", { id: "warn-title" }, "⚠︎ Your data could be lost"),
+    h("p", null, "Everything you enter here is kept only in this browser, on this device. You can lose it if:"),
+    h("ul", null, h("li", null, "you clear your browsing history or website data"), h("li", null, "you switch to a different phone, computer or browser"),
+      h("li", null, "you use a private window"), h("li", null, "you don't open Strain for a few weeks (Safari clears websites you don't visit)")),
+    h("p", null, installed()
+      ? "You're using Strain from your home screen, which is the safer option. Still save a backup now and then."
+      : [h("b", null, "The phone app is safer."), " Add Strain to your phone's home screen: it opens like an app and isn't cleared with your browsing data. A backup now and then keeps you covered either way."]),
+    h("div", { class: "row" },
+      installed() ? h("span", { class: "btn" }, "✓ On your home screen")
+                  : h("button", { class: "btn primary", type: "button", onclick: install }, "⬇︎ Add Strain to your phone"),
+      h("button", { class: "btn", type: "button", onclick: exportBackup }, "Save a backup")),
+    caption(meta.lastExport ? `Last backup: ${new Date(meta.lastExport).toLocaleString()}.` + (n ? ` ${n} change${n === 1 ? "" : "s"} since then.` : "")
+                            : "No backup saved yet."));
+}
+
+let healthProgress = null;
+function renderSettings() {
+  const imp = health.imported, manualDays = Object.keys(health.manual).length;
+  const target = sleepTarget();
+  const setTarget = v => { db.sleepTargetHours = Math.min(12, Math.max(5, Math.round(v * 4) / 4)); changed(); };
+  const row = (text, onclick) => h("button", { class: "item", type: "button", onclick }, h("span", { class: "grow" }, text), h("span", { class: "chev", "aria-hidden": "true" }, "›"));
+  return [
+    dataWarning(),
+    card(header("Recovery", { color: "sleep", glyph: "☾" }),
+      h("div", { class: "row", style: "justify-content:space-between" }, h("span", null, "Sleep target"),
+        h("div", { class: "stepper", role: "group", "aria-label": `Sleep target ${num(target, 2)} hours` },
+          h("button", { type: "button", "aria-label": "Decrease sleep target", disabled: target <= 5, onclick: () => setTarget(target - 0.25) }, "−"),
+          h("b", { style: "min-width:72px;text-align:center" }, formatted(target, 2, "h")),
+          h("button", { type: "button", "aria-label": "Increase sleep target", disabled: target >= 12, onclick: () => setTarget(target + 0.25) }, "+")))),
+    card(header("Apple Health", { color: "heart", glyph: "♥" }),
+      h("p", null, imp ? `Imported ${new Date(imp.importedAt).toLocaleDateString()}: ${plural(Object.keys(imp.days).length, "day")} and ${plural(imp.workouts.length, "workout")}.` : "Nothing imported yet."),
+      manualDays > 0 && caption(`${manualDays} day${manualDays === 1 ? "" : "s"} typed in the check-in.`),
+      healthProgress != null && [caption("Reading your Health export…"), h("progress", { class: "progress", max: 1, value: healthProgress, "aria-label": "Reading the Health export" })],
+      h("div", { class: "row" },
+        h("button", { class: "btn primary", type: "button", disabled: healthProgress != null, onclick: () => openSheet("Import from Apple Health", importSheet) }, "Import from Apple Health"),
+        h("button", { class: "btn", type: "button", onclick: () => openSheet("Check-in", () => checkinSheet(today())) }, "Check-in")),
+      imp && h("button", { class: "btn destructive", type: "button", onclick: () => {
+        if (!confirm("Remove the imported Apple Health data from this browser? Typed check-ins and your exercise log stay. Apple Health itself isn't touched.")) return;
+        health.imported = null; changed(false); toast("Imported health data removed.");
+      } }, "Remove imported data")),
+    card(header("Exercises", { color: "strength", glyph: "🏋" }), row("Manage exercises", () => openSheet("Exercises", exercisesSheet))),
+    card(header("Backup", { color: "load", glyph: "⇅" }),
+      h("div", { class: "list" }, row("Export full backup (JSON)", exportBackup), row("Export sets (CSV)", exportCSV),
+        row("Restore from backup", () => { if (confirm("Restore from a backup? Entries from the file are added, and entries that already exist are updated. Nothing is deleted.")) $("backup-file").click(); })),
+      caption("A backup from this page also restores in the iPhone app (Settings → Restore from backup), and an iPhone app backup restores here.")),
+    card(header("Share", { color: "recovery", glyph: "↗" }), row("Share link to Strain", shareLink),
+      caption("Anyone can open the link and start using Strain right away.")),
+    card(header("Native iPhone app", { glyph: "" }),
+      h("p", null, "There's also a native iPhone app that reads Apple Health directly, so there's nothing to import. It's free, but installing it needs a Mac with Xcode."),
+      h("img", { class: "thumb", src: "sample-today.png", width: 402, height: 874, alt: "The iPhone app's Today screen, filled with sample numbers" }),
+      h("p", { class: "caption", style: "text-align:center" }, "Sample data, not yours: the iPhone app's Today screen."),
+      h("a", { class: "btn", href: REPO }, "How to install it")),
+    tapCard(() => openSheet("How this works", howItWorks), "How this works", header("How this works", { glyph: "?", chevron: true })),
+    h("p", { class: "caption", style: "text-align:center" }, "No accounts, no servers, no tracking. ", h("a", { href: "https://github.com/m3gabraintin-c/strain-ios" }, "Source code"), " · MIT licence · Training heuristics, not medical advice."),
+  ];
+}
+
+function importSheet() {
+  return [
+    card(h("ol", { class: "steps" },
+      h("li", null, "On your iPhone, open the ", h("b", null, "Health"), " app."),
+      h("li", null, "Tap your picture (top right), then ", h("b", null, "Export All Health Data"), ", then ", h("b", null, "Export"), ". It can take a few minutes."),
+      h("li", null, "Choose ", h("b", null, "Save to Files"), "."),
+      h("li", null, "Come back here, tap ", h("b", null, "Choose export file"), " and pick ", h("b", null, "export.zip"), ".")),
+      caption(`Strain reads the last ${HISTORY_DAYS} days of sleep, heart rate, resting heart rate, HRV, active energy and workouts. The file is read inside this browser and never uploaded. Import again whenever you want newer numbers; it replaces the previous import.`)),
+    h("button", { class: "btn primary wide", type: "button", onclick: () => $("health-file").click() }, "Choose export file"),
+  ];
+}
+
+$("health-file").onchange = async e => {
+  const file = e.target.files[0];
+  e.target.value = "";
+  if (!file) return;
+  if ($("sheet").open) $("sheet").close();
+  if (location.hash !== "#settings") location.hash = "#settings";
+  healthProgress = 0; refresh();
+  let last = 0;
+  try {
+    const result = await importHealthExport(file, { onProgress: f => {
+      if (f - last < 0.02 && f < 1) return;
+      last = f; healthProgress = f;
+      const p = document.querySelector("progress"); if (p) p.value = f;
+    } });
+    health.imported = result;
+    healthProgress = null; changed();
+    toast(`Imported ${plural(Object.keys(result.days).length, "day")} and ${plural(result.workouts.length, "workout")}.`, 4000);
+  } catch (err) {
+    healthProgress = null; refresh();
+    toast(`Import failed: ${err.message}`, 6000);
+  }
+};
+
+function exercisesSheet() {
+  const row = e => h("div", { class: "row", style: "flex-wrap:nowrap" },
+    h("button", { class: "item", type: "button", onclick: () => openSheet("Edit exercise", () => exerciseEditor(e.id)) },
+      h("span", { class: "grow" }, h("span", null, e.name), h("small", null, `${e.kind === "weighted" ? "Weighted" : "Bodyweight"}${e.perArm ? ", per arm" : ""} · ${setsOf(e.id).length} sets`))),
+    h("button", { class: "btn quiet", type: "button", "aria-label": `${e.isArchived ? "Restore" : "Archive"} ${e.name}`, onclick: () => { e.isArchived = !e.isArchived; changed(); } },
+      e.isArchived ? "Restore" : "Archive"));
+  const active = db.exercises.filter(e => !e.isArchived), archived = db.exercises.filter(e => e.isArchived);
+  return [
+    h("button", { class: "btn primary wide", type: "button", onclick: () => openSheet("New exercise", () => exerciseEditor(null)) }, "+ Add exercise"),
+    card(h("h3", null, "Active"), h("div", { class: "list" }, active.map(row)), !active.length && caption("None.")),
+    archived.length > 0 && card(h("h3", null, "Archived"), h("div", { class: "list" }, archived.map(row)), caption("Archiving keeps all past sets.")),
+  ];
+}
+
+function exerciseEditor(id) {
+  const e = id ? exById(id) : null;
+  const name = h("input", { type: "text", maxlength: 60, value: e?.name ?? "" });
+  const perArm = h("input", { type: "checkbox", class: "switch", checked: !!e?.perArm, id: "per-arm" });
+  const perArmRow = h("label", { class: "check", for: "per-arm", hidden: (e?.kind ?? "weighted") !== "weighted" }, "Weight is per arm", perArm);
+  const kind = h("select", { onchange: () => { perArmRow.hidden = kind.value !== "weighted"; } },
+    h("option", { value: "weighted", selected: (e?.kind ?? "weighted") === "weighted" }, "Weighted"), h("option", { value: "bodyweight", selected: e?.kind === "bodyweight" }, "Bodyweight"));
+  const archived = h("input", { type: "checkbox", class: "switch", checked: !!e?.isArchived, id: "archived" });
+  return [
+    card(h("label", { class: "field" }, "Name", name), h("label", { class: "field" }, "Type", kind), perArmRow,
+      e && h("label", { class: "check", for: "archived" }, "Archived", archived)),
+    h("button", { class: "btn primary wide", type: "button", onclick: () => {
+      const n = name.value.trim();
+      if (!n) { toast("Give the exercise a name."); name.focus(); return; }
+      const target = e ?? (() => { const x = { id: uuid(), createdAt: nowRef(), isArchived: false }; db.exercises.push(x); return x; })();
+      Object.assign(target, { name: n, kind: kind.value, perArm: kind.value === "weighted" && perArm.checked, isArchived: e ? archived.checked : false });
+      changed(); popSheet();
+    } }, "Save"),
+  ];
+}
+
+// ============================================================ backup (Backup.swift)
+
+function download(name, text, type) {
+  const a = h("a", { href: URL.createObjectURL(new Blob([text], { type })), download: name });
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+}
+function exportBackup() {
+  db.exportedAt = nowRef();
+  // The iPhone app ignores webHealth; restoring here brings the imported and typed health numbers back.
+  const out = { ...db, sessions: [...db.sessions].sort((a, b) => a.date - b.date), webHealth: health };
+  download(`strain-backup-${today()}.json`, JSON.stringify(out, null, 2), "application/json");
+  meta.unexported = 0; meta.lastExport = Date.now(); meta.dismissedAt = Date.now();
+  save(); refresh();
+  toast("Backup saved. On iPhone it's in Files → Downloads.", 4000);
+}
+function exportCSV() {
+  const iso = ms => new Date(ms).toISOString().replace(/\.\d{3}Z$/, "Z");
+  const field = v => (/[",\n\r]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
+  const sets = db.sessions.flatMap(s => s.sets.map(x => ({ x, s }))).sort((a, b) => a.x.createdAt - b.x.createdAt);
+  const lines = ["session_date,session_id,exercise,type,per_arm,reps,weight_kg,note,set_time,session_minutes,effort",
+    ...sets.map(({ x, s: ss }) => { const e = exById(x.exerciseID); return [iso(refToMs(ss.date)), ss.id, field(e?.name ?? ""), e?.kind ?? "", e?.perArm ? "yes" : "no",
+      x.reps, x.weightKg, field(x.note), iso(refToMs(x.createdAt)), ss.durationMinutes ?? "", ss.effort ?? ""].join(","); })];
+  download(`strain-sets-${today()}.csv`, lines.join("\n") + "\n", "text/csv");
+}
 
 function validate(b) {
   if (!b || b.format !== "strain-backup" || b.version !== 1) throw new Error("This isn't a Strain backup, or it's from a newer version.");
-  const isNum = v => typeof v === "number" && isFinite(v);
-  const isStr = v => typeof v === "string";
-  if (!Array.isArray(b.exercises) || !Array.isArray(b.sessions)) throw new Error("The backup file is damaged.");
-  for (const e of b.exercises)
-    if (!isStr(e.id) || !isStr(e.name) || !["weighted", "bodyweight"].includes(e.kind) || !isNum(e.createdAt)) throw new Error("The backup file is damaged.");
+  const isNum = v => typeof v === "number" && isFinite(v), isStr = v => typeof v === "string";
+  const damaged = () => new Error("The backup file is damaged.");
+  if (!Array.isArray(b.exercises) || !Array.isArray(b.sessions)) throw damaged();
+  for (const e of b.exercises) if (!isStr(e.id) || !isStr(e.name) || !["weighted", "bodyweight"].includes(e.kind) || !isNum(e.createdAt)) throw damaged();
   const ids = new Set(b.exercises.map(e => e.id.toUpperCase()));
-  for (const s of b.sessions) {
-    if (!isStr(s.id) || !isNum(s.date) || !Array.isArray(s.sets)) throw new Error("The backup file is damaged.");
-    for (const x of s.sets)
-      if (!isStr(x.id) || !ids.has(String(x.exerciseID).toUpperCase()) || !isNum(x.reps) || x.reps < 0 || !isNum(x.weightKg) || !isNum(x.createdAt))
-        throw new Error("The backup file is damaged: a set refers to a missing exercise.");
+  for (const ss of b.sessions) {
+    if (!isStr(ss.id) || !isNum(ss.date) || !Array.isArray(ss.sets)) throw damaged();
+    for (const x of ss.sets) if (!isStr(x.id) || !ids.has(String(x.exerciseID).toUpperCase()) || !isNum(x.reps) || x.reps < 0 || !isNum(x.weightKg) || !isNum(x.createdAt))
+      throw new Error("The backup file is damaged: a set refers to a missing exercise.");
   }
 }
+const FIELDS = ["hrvMs", "restingHR", "sleepHours", "activeEnergyKcal", "heartRate"];
+const cleanDays = d => Object.fromEntries(Object.entries(d ?? {}).filter(([k]) => /^\d{4}-\d{2}-\d{2}$/.test(k)).map(([k, v]) =>
+  [k, Object.fromEntries(Object.entries(v ?? {}).filter(([f, x]) => FIELDS.includes(f) && typeof x === "number" && isFinite(x)))]));
+const finite = v => typeof v === "number" && isFinite(v);
 
 /** Merges b into db by id; an unknown exercise joins one with the same name and type. Returns entries added. */
 function merge(b) {
   validate(b);
-  const up = s => s.toUpperCase();
-  const key = e => e.kind + "|" + e.name.trim().toLowerCase();
+  const up = x => x.toUpperCase(), key = e => e.kind + "|" + e.name.trim().toLowerCase();
   let added = 0;
   const remap = {};
   for (const e of b.exercises) {
@@ -88,194 +987,72 @@ function merge(b) {
     Object.assign(target, { name: e.name, kind: e.kind, perArm: !!e.perArm, isArchived: !!e.isArchived, createdAt: e.createdAt });
     remap[up(e.id)] = target.id;
   }
-  for (const s of b.sessions) {
-    let session = db.sessions.find(x => x.id === up(s.id));
-    if (!session) { session = { id: up(s.id), sets: [] }; db.sessions.push(session); added++; }
-    Object.assign(session, { date: s.date, durationMinutes: s.durationMinutes ?? null, effort: s.effort ?? null });
-    for (const d of s.sets) {
-      // A set moves with its session, as in the app.
-      for (const other of db.sessions) other.sets = other.sets.filter(x => x.id !== up(d.id) || other === session);
+  for (const ss of b.sessions) {
+    let session = db.sessions.find(x => x.id === up(ss.id));
+    if (!session) { session = { id: up(ss.id), sets: [] }; db.sessions.push(session); added++; }
+    Object.assign(session, { date: ss.date, durationMinutes: finite(ss.durationMinutes) ? ss.durationMinutes : null, effort: finite(ss.effort) ? ss.effort : null });
+    for (const d of ss.sets) {
+      for (const other of db.sessions) if (other !== session) other.sets = other.sets.filter(x => x.id !== up(d.id));   // a set moves with its session
       let set = session.sets.find(x => x.id === up(d.id));
       if (!set) { set = { id: up(d.id) }; session.sets.push(set); added++; }
-      Object.assign(set, { exerciseID: remap[up(d.exerciseID)], reps: d.reps, weightKg: d.weightKg, note: d.note ?? "", createdAt: d.createdAt });
+      Object.assign(set, { exerciseID: remap[up(d.exerciseID)], reps: d.reps, weightKg: d.weightKg, note: typeof d.note === "string" ? d.note : "", createdAt: d.createdAt });
     }
   }
-  if (typeof b.sleepTargetHours === "number") db.sleepTargetHours = b.sleepTargetHours;
+  if (finite(b.sleepTargetHours)) db.sleepTargetHours = b.sleepTargetHours;
+  const wh = b.webHealth;
+  if (wh?.imported?.days && finite(wh.imported.importedAt) && (!health.imported || wh.imported.importedAt > health.imported.importedAt)) {
+    health.imported = { days: cleanDays(wh.imported.days), importedAt: wh.imported.importedAt,
+      workouts: (Array.isArray(wh.imported.workouts) ? wh.imported.workouts : []).filter(w => typeof w?.name === "string" && finite(w.start) && finite(w.durationMinutes))
+        .map(w => ({ id: String(w.id), name: w.name, start: w.start, durationMinutes: w.durationMinutes, energyKcal: finite(w.energyKcal) ? w.energyKcal : null })) };
+  }
+  if (wh?.manual) Object.assign(health.manual, cleanDays(wh.manual));
   return added;
 }
-
-// ---------- export ----------
-
-function exportBackup() {
-  db.exportedAt = nowRef();
-  const out = { ...db, sessions: [...db.sessions].sort((a, b) => a.date - b.date) };
-  const blob = new Blob([JSON.stringify(out, null, 2)], { type: "application/json" });
-  const a = Object.assign(document.createElement("a"), {
-    href: URL.createObjectURL(blob), download: `strain-backup-${new Date().toISOString().slice(0, 10)}.json` });
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
-  meta.unexported = 0; meta.lastExport = Date.now(); meta.dismissedAt = Date.now();
-  save(); render();
-  status("Backup exported. Keep the file somewhere safe, or restore it in the iPhone app.");
-}
-
-// ---------- warning banner ----------
-
-const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);  // iPadOS reports as a Mac
-$("cta").textContent = isIOS ? "Get the free iPhone app" : "iPhone app (install from a Mac)";
-$("open-app").hidden = !isIOS;               // strain:// only works where the app could be installed
-
-function shouldWarn() {
-  if (!meta.dismissedAt) return true;                       // first visit
-  if ((meta.unexported || 0) >= NAG_AFTER) return true;     // real data at risk
-  return Date.now() - meta.dismissedAt > WEEK;              // gentle weekly reminder
-}
-function renderWarning() {
-  $("warn").hidden = !shouldWarn();
-  const n = meta.unexported || 0;
-  $("warn-count").textContent = n ? `${n} new ${n === 1 ? "entry isn't" : "entries aren't"} in a backup yet.` : "";
-}
-$("warn-later").onclick = () => { meta.dismissedAt = Date.now(); meta.unexported = Math.min(meta.unexported || 0, NAG_AFTER - 1); save(); renderWarning(); };
-$("warn-export").onclick = exportBackup;
-$("export").onclick = exportBackup;
-
-// ---------- logging ----------
-
-let selected = null;
-
-function prefill() {
-  const ex = exById(selected), last = lastSetOf(selected);
-  $("weight-label").textContent = ex?.kind === "bodyweight" ? "Added weight (kg)" : ex?.perArm ? "Weight per arm (kg)" : "Weight (kg)";
-  $("reps").value = last ? last.reps : 10;
-  $("weight").value = last ? last.weightKg : 0;
-  $("prefill").textContent = last ? `Pre-filled from your last ${ex.name}: ${last.reps} reps, ${weightText(last)}.` : "";
-}
-
-$("set-form").onsubmit = ev => {
-  ev.preventDefault();
-  if (!selected) return;
-  let session = todaySession();
-  if (!session) { session = { id: uuid(), date: nowRef(), durationMinutes: null, effort: null, sets: [] }; db.sessions.push(session); }
-  session.sets.push({ id: uuid(), exerciseID: selected, reps: Math.round(+$("reps").value), weightKg: +$("weight").value,
-                      note: $("note").value.trim(), createdAt: nowRef() });
-  $("note").value = "";
-  meta.unexported = (meta.unexported || 0) + 1;
-  save(); render();
-  status("Set added.");
-};
-
-function setSessionField(field, value) {
-  const session = todaySession();
-  if (!session) return;
-  session[field] = value === "" ? null : +value;
-  meta.unexported = (meta.unexported || 0) + 1;
-  save(); renderToday(); renderWarning();
-}
-$("duration").onchange = e => setSessionField("durationMinutes", e.target.value);
-$("effort").onchange = e => setSessionField("effort", e.target.value);
-for (let i = 1; i <= 10; i++) $("effort").add(new Option(String(i), String(i)));
-
-function deleteSet(session, id) {
-  const set = session.sets.find(x => x.id === id);
-  if (!set || !confirm(`Delete this set?\n${describe(set)}\nThis can't be undone.`)) return;
-  session.sets = session.sets.filter(x => x.id !== id);
-  if (!session.sets.length && session.durationMinutes == null && session.effort == null)
-    db.sessions = db.sessions.filter(s => s !== session);
-  save(); render();
-}
-
-$("ex-kind").onchange = e => { $("ex-perarm").disabled = e.target.value === "bodyweight"; if ($("ex-perarm").disabled) $("ex-perarm").checked = false; };
-$("ex-form").onsubmit = ev => {
-  ev.preventDefault();
-  const name = $("ex-name").value.trim();
-  if (!name) return;
-  const e = { id: uuid(), name, kind: $("ex-kind").value, perArm: $("ex-perarm").checked, isArchived: false, createdAt: nowRef() };
-  db.exercises.push(e);
-  selected = e.id;
-  $("ex-form").reset();
-  meta.unexported = (meta.unexported || 0) + 1;
-  save(); render();
-  status(`${name} added.`);
-};
-
-$("import").onchange = async e => {
+$("backup-file").onchange = async e => {
   const file = e.target.files[0];
   e.target.value = "";
   if (!file) return;
+  const before = JSON.stringify([db, health]);
   try {
-    const before = JSON.stringify(db);
-    try { var added = merge(JSON.parse(await file.text())); }
-    catch (err) { db = JSON.parse(before); throw err; }    // never keep a half-merged log
-    save(); render();
-    status(`Import complete. ${added} new entries added; matching entries updated.`);
+    const added = merge(JSON.parse(await file.text()));
+    changed(false);
+    toast(`Restore complete. ${added} new ${added === 1 ? "entry" : "entries"} added; matching entries updated.`, 4000);
   } catch (err) {
-    status(`Import failed: ${err instanceof SyntaxError ? "this file isn't valid JSON." : err.message}`);
+    [db, health] = JSON.parse(before);                  // never keep a half-merged log
+    toast(`Restore failed: ${err instanceof SyntaxError ? "this file isn't valid JSON." : err.message}`, 6000);
   }
 };
 
-// ---------- rendering (text only, never innerHTML, so imported names can't inject markup) ----------
-
-function el(tag, text, attrs = {}) {
-  const n = Object.assign(document.createElement(tag), attrs);
-  if (text != null) n.textContent = text;
-  return n;
-}
-function status(msg) { $("status").textContent = msg; }
-
-function renderChips() {
-  const active = db.exercises.filter(e => !e.isArchived);
-  if (!exById(selected) || exById(selected).isArchived) selected = active[0]?.id ?? null;
-  $("chips").replaceChildren(...active.map(e => {
-    const b = el("button", e.name, { type: "button", className: "chip" });
-    b.setAttribute("role", "radio");
-    b.setAttribute("aria-checked", String(e.id === selected));
-    b.onclick = () => { selected = e.id; renderChips(); prefill(); };
-    return b;
-  }));
+async function shareLink() {
+  const url = new URL("./", location.href).href;
+  try {
+    if (navigator.share) await navigator.share({ title: "Strain", text: "Strain: a free, private training app. Open the link to start using it in your browser.", url });
+    else { await navigator.clipboard.writeText(url); toast("Link copied."); }
+  } catch (err) { if (err?.name !== "AbortError") toast(url, 6000); }
 }
 
-function setRow(session, set) {
-  const li = el("li");
-  const text = `${exById(set.exerciseID)?.name ?? "?"} · ${set.reps} reps · ${weightText(set)}` + (set.note ? ` · ${set.note}` : "");
-  const del = el("button", "Delete", { type: "button", className: "del" });
-  del.setAttribute("aria-label", `Delete set: ${text}`);
-  del.onclick = () => deleteSet(session, set.id);
-  li.append(el("span", text), del);
-  return li;
+// ============================================================ routing
+
+const TABS = { today: ["Today", renderToday], log: ["Log", renderLog], progress: ["Progress", renderProgress], trends: ["Trends", renderTrends], settings: ["Settings", renderSettings] };
+let shownTab = null;
+function refresh() {
+  const tab = TABS[location.hash.slice(1)] ? location.hash.slice(1) : "today";
+  const [title, render] = TABS[tab];
+  $("title").textContent = title;
+  document.title = tab === "today" ? "Strain" : `${title} · Strain`;
+  for (const a of document.querySelectorAll(".tabs a")) {
+    if (a.dataset.tab === tab) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
+  }
+  const keep = shownTab === tab ? scrollY : 0;
+  $("view").replaceChildren(h("div", { class: "stack" }, render()));
+  if (shownTab !== tab) { scrollTo(0, 0); if (shownTab) $("view").focus({ preventScroll: true }); } else scrollTo(0, keep);
+  shownTab = tab;
+  if ($("sheet").open) drawSheet();
 }
+addEventListener("hashchange", refresh);
+$("open-app").hidden = !isIOS || installed();   // strain:// opens the native app if it's installed
+let lastDay = today();
+setInterval(() => { if (today() !== lastDay) { lastDay = today(); refresh(); } }, 60e3);   // "today" and the sick toggle roll over at midnight
+refresh();
 
-function renderToday() {
-  const s = todaySession();
-  $("today-sets").replaceChildren(...(s ? [...s.sets].sort((a, b) => a.createdAt - b.createdAt).map(x => setRow(s, x)) : [el("li", "No sets logged today yet.")]));
-  $("duration").disabled = $("effort").disabled = !s;
-  $("duration").value = s?.durationMinutes ?? "";
-  $("effort").value = s?.effort ?? "";
-  const l = s && load(s);
-  $("load").textContent = !s ? "Duration and effort open once you log a set." :
-    l != null ? `Strength load: ${kg(l)} (${kg(s.durationMinutes)} min × effort ${s.effort}).` :
-    "Enter duration and effort so this session counts toward strength load in the app.";
-}
-
-function renderPast() {
-  const past = db.sessions.filter(s => s !== todaySession()).sort((a, b) => b.date - a.date).slice(0, 30);
-  $("past").replaceChildren(...(past.length ? past.map(s => {
-    const d = el("details");
-    const when = toDate(s.date).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short", year: "numeric" });
-    d.append(el("summary", `${when} · ${s.sets.length} sets` + (load(s) != null ? ` · load ${kg(load(s))}` : "")));
-    const ul = el("ul", null, { className: "sets" });
-    ul.append(...[...s.sets].sort((a, b) => a.createdAt - b.createdAt).map(x => setRow(s, x)));
-    d.append(ul);
-    return d;
-  }) : [el("p", "No earlier sessions yet.", { className: "hint" })]));
-}
-
-function render() {
-  renderChips(); prefill(); renderToday(); renderPast(); renderWarning();
-  $("last-export").textContent = meta.lastExport
-    ? `Last export: ${new Date(meta.lastExport).toLocaleString()}.` : "Not exported yet.";
-}
-
-// Another tab may change the data; reload it so tabs don't overwrite each other.
-addEventListener("storage", e => { if (e.key === DATA || e.key === META) { db = read(DATA, db); meta = read(META, meta); render(); } });
-
-render();
+if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
