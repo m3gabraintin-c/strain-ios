@@ -29,7 +29,6 @@ struct TrendsView: View {
                         chart(m, dates.compactMap { d in s.days[d]?[keyPath: m.keyPath].map { (d, $0) } })
                     }
                     loadChart(s, dates)
-                    workouts(s)
                 } else if health.isLoading {
                     Card { ProgressView("Reading Apple Health…").frame(maxWidth: .infinity) }
                 }
@@ -41,7 +40,6 @@ struct TrendsView: View {
                     switch d {
                     case .metric(let m): MetricDetailView(metric: m, snapshot: s, sleepTarget: sleepTarget, range: range)
                     case .load: LoadDetailView(snapshot: s, strength: strength, range: range)
-                    case .workout(let w, let longest): WorkoutDetailView(workout: w, longest: longest)
                     }
                 }
             }
@@ -98,50 +96,9 @@ struct TrendsView: View {
             }
         }
     }
-
-    @ViewBuilder
-    private func workouts(_ s: HealthSnapshot) -> some View {
-        let start = rangeDays.first ?? .now
-        let list = s.workouts.filter { $0.start >= start }
-        let longest = list.map(\.duration).max() ?? 1
-        Card {
-            CardHeader(title: "Apple Watch workouts", symbol: "figure.mixed.cardio", color: Theme.recovery,
-                       trailing: list.isEmpty ? nil : "\(list.count) in range")
-            if s.workouts.isEmpty {
-                NoDataHelp(what: "workouts")
-            } else if list.isEmpty {
-                Caption("No workouts in this range.")
-            }
-            ForEach(list) { w in
-                Button { detail = .workout(w, longest) } label: {
-                    HStack(spacing: 12) {
-                        IconChip(symbol: workoutSymbol(w.name), color: Theme.recovery, size: 36)
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(w.name).font(.subheadline.weight(.semibold))
-                            // Bar length shows duration relative to the longest workout in range.
-                            GeometryReader { g in
-                                Capsule().fill(Theme.recovery.opacity(0.7))
-                                    .frame(width: max(6, g.size.width * w.duration / longest))
-                            }
-                            .frame(height: 5)
-                            .accessibilityHidden(true)
-                            Caption([w.start.formatted(date: .abbreviated, time: .shortened),
-                                     Duration.seconds(w.duration).formatted(.units(allowed: [.hours, .minutes], width: .abbreviated)),
-                                     w.energyKcal.map { formatted($0, 0, "kcal") }].compactMap { $0 }.joined(separator: " · "))
-                        }
-                        Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.tertiary)
-                    }
-                    .contentShape(.rect)
-                }
-                .buttonStyle(CardButtonStyle())
-                .accessibilityElement(children: .combine)
-                .accessibilityHint("Shows details")
-            }
-        }
-    }
 }
 
 enum TrendsDetail: Identifiable, Hashable {
-    case metric(Metric), load, workout(WorkoutSummary, TimeInterval)
+    case metric(Metric), load
     var id: Self { self }
 }

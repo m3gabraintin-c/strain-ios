@@ -127,7 +127,7 @@ Rules that protect your log:
 | `Strain/Log` | SwiftData models (including the daily `CheckIn`), logging screen, backup, restore and CSV export. |
 | `Strain/Shared` | Design system, detail screens, units (`Units.swift`), undo (`Undo.swift`), first-run welcome (`WelcomeView.swift`). |
 | `Strain/Localizable.xcstrings` | String catalog. Xcode fills it with the app's text when you build, ready for translations. The recommendation sentences come from StrainCore and are English only for now. |
-| `Strain/Today`, `Progress`, `Trends`, `Settings` | The screens. |
+| `Strain/Today`, `Workouts`, `Progress`, `Trends`, `Settings` | The screens. The Workouts tab shows Apple Health workouts and logged sessions, with Progress as its second view. |
 | `StrainTests` | App tests: persistence, opening a store from before check-ins, backup round-trip with check-ins, no duplicates on restore, units. |
 | `Config` | `Base.xcconfig` (shared), `Local.example.xcconfig` (template), `Strain.entitlements` (HealthKit), `Info.plist` (the `strain://` link the web version uses). |
 | `docs` | The web version served by GitHub Pages: `app.js` (screens), `engine.js` (StrainCore in JavaScript), `health.js` (Health export import), `sw.js` and `manifest.webmanifest` (home-screen install and offline). |

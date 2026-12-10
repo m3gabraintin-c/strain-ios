@@ -9,6 +9,9 @@ struct WorkoutSummary: Identifiable, Hashable {
     let start: Date
     let duration: TimeInterval
     let energyKcal: Double?
+    var averageHeartRate: Double? = nil
+    var maxHeartRate: Double? = nil
+    var distanceKm: Double? = nil
 }
 
 struct HealthSnapshot {
@@ -16,6 +19,8 @@ struct HealthSnapshot {
     var workouts: [WorkoutSummary]
     var loadedAt: Date
     var isSample: Bool
+    /// Time in each sleep stage per wake day. Empty when Apple Health has no sleep.
+    var sleepNights: [Date: SleepNight] = [:]
 
     static let empty = HealthSnapshot(days: [:], workouts: [], loadedAt: .now, isSample: false)
 
@@ -43,6 +48,10 @@ final class HealthModel {
         HKQuantityType(.heartRateVariabilitySDNN),
         HKQuantityType(.activeEnergyBurned),
         HKObjectType.workoutType(),
+        // Distances only fill in a workout's detail screen.
+        HKQuantityType(.distanceWalkingRunning),
+        HKQuantityType(.distanceCycling),
+        HKQuantityType(.distanceSwimming),
     ]
 
     func refresh(useSampleData: Bool) async {
@@ -82,7 +91,7 @@ final class HealthModel {
         async let resting = daily(.restingHeartRate, .discreteAverage, bpm, start, now, cal)
         async let hrv = daily(.heartRateVariabilitySDNN, .discreteAverage, .secondUnit(with: .milli), start, now, cal)
         async let heart = daily(.heartRate, .discreteAverage, bpm, start, now, cal)
-        async let sleep = sleepHours(start, now, cal)
+        async let sleep = sleep(start, now, cal)
         async let workouts = workouts(start, now)
 
         let (e, r, v, h, s, w) = try await (energy, resting, hrv, heart, sleep, workouts)
@@ -90,11 +99,11 @@ final class HealthModel {
         var days: [Date: DayMetrics] = [:]
         var d = start
         while d <= now {
-            days[d] = DayMetrics(day: d, hrvMs: v[d], restingHR: r[d], sleepHours: s[d],
+            days[d] = DayMetrics(day: d, hrvMs: v[d], restingHR: r[d], sleepHours: s.hours[d],
                                  activeEnergyKcal: e[d], heartRate: h[d])
             d = cal.date(byAdding: .day, value: 1, to: d)!
         }
-        return HealthSnapshot(days: days, workouts: w, loadedAt: now, isSample: false)
+        return HealthSnapshot(days: days, workouts: w, loadedAt: now, isSample: false, sleepNights: s.nights)
     }
 
     private func daily(_ id: HKQuantityTypeIdentifier, _ option: HKStatisticsOptions, _ unit: HKUnit,
@@ -114,29 +123,48 @@ final class HealthModel {
         return out
     }
 
-    private func sleepHours(_ start: Date, _ end: Date, _ cal: Calendar) async throws -> [Date: Double] {
+    private func sleep(_ start: Date, _ end: Date, _ cal: Calendar) async throws -> (hours: [Date: Double], nights: [Date: SleepNight]) {
         // Start a day early so the night ending on the first day is complete.
         let from = cal.date(byAdding: .day, value: -1, to: start)!
         let query = HKSampleQueryDescriptor(
             predicates: [.categorySample(type: HKCategoryType(.sleepAnalysis),
                                          predicate: HKQuery.predicateForSamples(withStart: from, end: end))],
             sortDescriptors: [SortDescriptor(\.startDate)])
+        let samples = try await query.result(for: store)
         let asleep = Set(HKCategoryValueSleepAnalysis.allAsleepValues.map(\.rawValue))
-        let intervals = try await query.result(for: store)
-            .filter { asleep.contains($0.value) }
-            .map { DateInterval(start: $0.startDate, end: $0.endDate) }
-        return SleepMath.hoursByWakeDay(intervals, calendar: cal).filter { $0.key >= start }
+        let intervals = samples.filter { asleep.contains($0.value) }.map { DateInterval(start: $0.startDate, end: $0.endDate) }
+        // "In bed" is left out: it says nothing about sleep itself.
+        let staged = samples.compactMap { s -> (stage: SleepStage, interval: DateInterval)? in
+            let stage: SleepStage? = switch HKCategoryValueSleepAnalysis(rawValue: s.value) {
+            case .asleepDeep: .deep
+            case .asleepREM: .rem
+            case .asleepCore: .core
+            case .asleepUnspecified: .unspecified
+            case .awake: .awake
+            default: nil
+            }
+            return stage.map { ($0, DateInterval(start: s.startDate, end: s.endDate)) }
+        }
+        return (SleepMath.hoursByWakeDay(intervals, calendar: cal).filter { $0.key >= start },
+                SleepMath.nightsByWakeDay(staged, calendar: cal).filter { $0.key >= start })
     }
 
     private func workouts(_ start: Date, _ end: Date) async throws -> [WorkoutSummary] {
         let query = HKSampleQueryDescriptor(
             predicates: [.workout(HKQuery.predicateForSamples(withStart: start, end: end))],
             sortDescriptors: [SortDescriptor(\.startDate, order: .reverse)])
+        let bpm = HKUnit.count().unitDivided(by: .minute())
+        let distances: [HKQuantityTypeIdentifier] = [.distanceWalkingRunning, .distanceCycling, .distanceSwimming]
         return try await query.result(for: store).map { w in
-            WorkoutSummary(id: w.uuid, name: w.workoutActivityType.displayName, start: w.startDate,
-                           duration: w.duration,
-                           energyKcal: w.statistics(for: HKQuantityType(.activeEnergyBurned))?
-                               .sumQuantity()?.doubleValue(for: .kilocalorie()))
+            let hr = w.statistics(for: HKQuantityType(.heartRate))
+            return WorkoutSummary(id: w.uuid, name: w.workoutActivityType.displayName, start: w.startDate,
+                                  duration: w.duration,
+                                  energyKcal: w.statistics(for: HKQuantityType(.activeEnergyBurned))?
+                                      .sumQuantity()?.doubleValue(for: .kilocalorie()),
+                                  averageHeartRate: hr?.averageQuantity()?.doubleValue(for: bpm),
+                                  maxHeartRate: hr?.maximumQuantity()?.doubleValue(for: bpm),
+                                  distanceKm: distances.lazy.compactMap { w.statistics(for: HKQuantityType($0))?.sumQuantity() }
+                                      .first?.doubleValue(for: .meterUnit(with: .kilo)))
         }
     }
 }
@@ -164,6 +192,20 @@ extension HKWorkoutActivityType {
         case .mixedCardio: "Mixed cardio"
         case .cooldown: "Cooldown"
         case .flexibility: "Flexibility"
+        case .tennis: "Tennis"
+        case .soccer: "Football"
+        case .basketball: "Basketball"
+        case .climbing: "Climbing"
+        case .boxing: "Boxing"
+        case .kickboxing: "Kickboxing"
+        case .martialArts: "Martial arts"
+        case .paddleSports: "Paddling"
+        case .downhillSkiing: "Skiing"
+        case .snowboarding: "Snowboarding"
+        case .jumpRope: "Jump rope"
+        case .mindAndBody: "Mind and body"
+        case .stepTraining: "Step training"
+        case .cardioDance, .socialDance: "Dance"
         default: "Workout"
         }
     }

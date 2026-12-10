@@ -40,7 +40,7 @@ struct RootView: View {
         TabView {
             Tab("Today", systemImage: "circle.circle") { TodayView(strength: strength) }
             Tab("Log", systemImage: "square.and.pencil") { LogView() }
-            Tab("Progress", systemImage: "trophy.fill") { ProgressScreen() }
+            Tab("Workouts", systemImage: "figure.mixed.cardio") { WorkoutsScreen() }
             Tab("Trends", systemImage: "chart.xyaxis.line") { TrendsView(strength: strength) }
             Tab("Settings", systemImage: "gearshape") { SettingsView() }
         }

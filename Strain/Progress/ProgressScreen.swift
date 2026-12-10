@@ -3,26 +3,22 @@ import SwiftData
 import SwiftUI
 import StrainCore
 
-struct ProgressScreen: View {
+/// Per-exercise progress cards. Shown on the Workouts tab, inside its navigation stack.
+struct ProgressList: View {
     @Query(sort: \Exercise.createdAt) private var exercises: [Exercise]
     @AppStorage(Prefs.weightUnit) private var unitRaw = WeightUnit.current.rawValue
 
     var body: some View {
-        NavigationStack {
-            CardPage {
-                let used = exercises.filter { !$0.sets.isEmpty }
-                if used.isEmpty {
-                    Card {
-                        CardHeader(title: "No progress yet", symbol: "chart.bar.fill", color: Theme.strength)
-                        Caption("Log some sets and your progress shows up here.")
-                    }
-                }
-                ForEach(used) { ex in
-                    NavigationLink { ExerciseProgressView(exercise: ex) } label: { summary(ex) }
-                        .buttonStyle(CardButtonStyle())
-                }
+        let used = exercises.filter { !$0.sets.isEmpty }
+        if used.isEmpty {
+            Card {
+                CardHeader(title: "No progress yet", symbol: "chart.bar.fill", color: Theme.strength)
+                Caption("Log some sets and your progress shows up here.")
             }
-            .navigationTitle("Progress")
+        }
+        ForEach(used) { ex in
+            NavigationLink { ExerciseProgressView(exercise: ex) } label: { summary(ex) }
+                .buttonStyle(CardButtonStyle())
         }
     }
 

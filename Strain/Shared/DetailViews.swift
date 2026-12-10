@@ -80,7 +80,7 @@ enum Metric: String, Identifiable, CaseIterable {
     var bars: Bool { self == .energy }
     var about: String {
         switch self {
-        case .sleep: "Asleep time only (core, deep, REM and unspecified asleep), not time in bed. Overlapping records from iPhone and Apple Watch are merged, and each night counts for the day you wake up. Nights with nothing in Apple Health use the hours you type in a check-in. Sleep is 30% of recovery: hours ÷ your sleep target × 100."
+        case .sleep: "Asleep time only (core, deep, REM and unspecified asleep), not time in bed. Overlapping records from iPhone and Apple Watch are merged, and each night counts for the day you wake up. Nights with nothing in Apple Health use the hours you type in a check-in. Sleep is 30% of recovery: hours ÷ your sleep target × 100. The stage breakdown and sleep quality score above are shown for you to read; they don't change the recovery score."
         case .restingHR: "Apple Watch's daily resting heart rate. Lower than your usual tends to mean better recovery. It is 30% of recovery: 50 at your 28-day average, ±25 per standard deviation, inverted."
         case .hrv: "How much the time between heartbeats varies (Apple Watch measures it as SDNN), averaged each day. Higher than your usual tends to mean better recovery. It is 40% of recovery once you have 14 days of watch data: 50 at your 28-day average, ±25 per standard deviation."
         case .heartRate: "Average of all heart rate readings that day. Shown for context only; it doesn't affect the recommendation."
@@ -156,6 +156,9 @@ struct MetricDetailView: View {
                 Text("90 days").tag(90)
             }
             .pickerStyle(.segmented)
+            if metric == .sleep {
+                SleepNightCard(nights: snapshot.sleepNights, sleepTarget: sleepTarget ?? 8.5)
+            }
             Card {
                 CardHeader(title: metric.title, symbol: metric.symbol, color: metric.color)
                 if values.isEmpty {
@@ -180,7 +183,7 @@ struct MetricDetailView: View {
                         StatTile(title: "Highest", value: metric.format(high.1), detail: dayText(high.0))
                         if let sd = base.sd, sd > 0, !metric.bars {
                             StatTile(title: "Usual range", value: "\(metric.format(base.mean - sd)) – \(metric.format(base.mean + sd))",
-                                     detail: "average ± 1 SD")
+                                     detail: "where most of your days fall")
                         }
                         StatTile(title: "Days with data", value: "\(values.count) of \(range)")
                         if metric == .sleep, let sleepTarget {
@@ -403,7 +406,14 @@ struct WorkoutDetailView: View {
                     if let kcal = workout.energyKcal, workout.duration > 0 {
                         StatTile(title: "Per minute", value: formatted(kcal / (workout.duration / 60), 1, "kcal"))
                     }
+                    StatTile(title: "Average heart rate", value: workout.averageHeartRate.map { formatted($0, 0, "bpm") } ?? "Not recorded")
+                    StatTile(title: "Highest heart rate", value: workout.maxHeartRate.map { formatted($0, 0, "bpm") } ?? "Not recorded")
+                    if let km = workout.distanceKm, km > 0 {
+                        StatTile(title: "Distance", value: formatted(km, 2, "km"))
+                        StatTile(title: "Pace", value: Duration.seconds(workout.duration / km).formatted(.time(pattern: .minuteSecond)) + " /km")
+                    }
                 }
+                Caption("Heart rate and distance appear when the device that recorded the workout measured them, usually an Apple Watch.")
                 Caption("Duration compared with your longest workout in this range")
                 GeometryReader { g in
                     ZStack(alignment: .leading) {

@@ -24,7 +24,7 @@ struct ExercisesView: View {
             Button("Add exercise", systemImage: "plus") { adding = true }
         }
         .sheet(item: $editing) { ExerciseEditor(exercise: $0) }
-        .sheet(isPresented: $adding) { ExerciseEditor(exercise: nil) }
+        .sheet(isPresented: $adding) { ExerciseCatalogView() }
     }
 
     private func row(_ e: Exercise) -> some View {

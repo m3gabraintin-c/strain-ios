@@ -10,21 +10,29 @@ enum SampleData {
         let today = cal.startOfDay(for: Date())
         var days: [Date: DayMetrics] = [:]
         var workouts: [WorkoutSummary] = []
+        var nights: [Date: SleepNight] = [:]
         for i in 0..<count {
             let d = cal.date(byAdding: .day, value: -i, to: today)!
+            let asleep = 7.4 + rng.normal() * 0.8, deep = 0.12 + rng.unit() * 0.1, rem = 0.17 + rng.unit() * 0.08
+            // Every 10th night has no stages, like a night without the watch.
+            nights[d] = SleepNight(wakeDay: d, start: d.addingTimeInterval(7 * 3600 - asleep * 3600 - 1800), end: d.addingTimeInterval(7 * 3600),
+                                   hours: i % 10 == 9 ? [.unspecified: asleep]
+                                       : [.deep: asleep * deep, .rem: asleep * rem, .core: asleep * (1 - deep - rem), .awake: 0.1 + rng.unit() * 0.6])
             days[d] = DayMetrics(day: d,
                                  hrvMs: 55 + rng.normal() * 8,
                                  restingHR: 56 + rng.normal() * 2,
-                                 sleepHours: 7.4 + rng.normal() * 0.8,
+                                 sleepHours: asleep,
                                  activeEnergyKcal: (i == 0 ? 0.4 : 1) * (550 + rng.normal() * 120),
                                  heartRate: 72 + rng.normal() * 4)
             if i % 3 == 1 {
                 workouts.append(WorkoutSummary(id: UUID(), name: i % 2 == 0 ? "Running" : "Walking",
                                                start: d.addingTimeInterval(18 * 3600),
-                                               duration: 1800 + rng.unit() * 1800, energyKcal: 200 + rng.unit() * 200))
+                                               duration: 1800 + rng.unit() * 1800, energyKcal: 200 + rng.unit() * 200,
+                                               averageHeartRate: 125 + rng.normal() * 8, maxHeartRate: 160 + rng.normal() * 8,
+                                               distanceKm: 3 + rng.unit() * 4))
             }
         }
-        return HealthSnapshot(days: days, workouts: workouts, loadedAt: Date(), isSample: true)
+        return HealthSnapshot(days: days, workouts: workouts, loadedAt: Date(), isSample: true, sleepNights: nights)
     }
 }
 
