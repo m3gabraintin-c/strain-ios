@@ -1,0 +1,9 @@
+#!/bin/bash
+# After a commit that changes the iPhone app, reinstall it on the phone in the background.
+# Enable once per clone: git config core.hooksPath .githooks
+if git diff-tree --no-commit-id --name-only -r HEAD | grep -qE '^(Strain|Packages|Config|Strain\.xcodeproj)/'; then
+  ROOT="$(git rev-parse --show-toplevel)"
+  mkdir -p "$ROOT/.tmp"
+  nohup "$ROOT/scripts/install-on-phone.sh" >> "$ROOT/.tmp/install-on-phone.log" 2>&1 &
+  echo "Installing on your iPhone in the background (log: .tmp/install-on-phone.log)."
+fi

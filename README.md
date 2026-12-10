@@ -101,6 +101,16 @@ Apps signed with a free account **stop opening after 7 days**. Your data isn't l
 1. Connect the iPhone and open the project in Xcode.
 2. Press **⌘R** again. This reinstalls over the old copy and keeps your data, **as long as the bundle ID is the same**.
 
+### Reinstall automatically over Wi-Fi
+
+After the first install from Xcode, your Mac can reinstall Strain without a cable while the iPhone is unlocked and on the same Wi-Fi. A Mac notification says when it's done.
+
+- **Now:** `scripts/install-on-phone.sh`
+- **After every commit that changes the app:** `git config core.hooksPath .githooks` (once per clone). The install runs in the background.
+- **Every Sunday at 12:00, so the 7-day limit never hits:** `scripts/install-on-phone.sh --weekly-on`. Turn it off with `--weekly-off`. If the Mac is asleep, it runs when the Mac wakes.
+
+The log is in `.tmp/install-on-phone.log`. If several iPhones are paired, set `STRAIN_DEVICE` to the one you want.
+
 Rules that protect your log:
 
 - **Never change `STRAIN_BUNDLE_ID`** after the first install.
@@ -117,6 +127,7 @@ Rules that protect your log:
 | `StrainTests` | App tests: persistence, backup round-trip, no duplicates on restore. |
 | `Config` | `Base.xcconfig` (shared), `Local.example.xcconfig` (template), `Strain.entitlements` (HealthKit), `Info.plist` (the `strain://` link the web version uses). |
 | `docs` | The web version served by GitHub Pages: `app.js` (screens), `engine.js` (StrainCore in JavaScript), `health.js` (Health export import), `sw.js` and `manifest.webmanifest` (home-screen install and offline). |
+| `scripts`, `.githooks` | `install-on-phone.sh` reinstalls the app over Wi-Fi; the `post-commit` hook runs it after app changes. |
 | `web-tests` | Node tests for the web version. `golden/` is a Swift tool that runs StrainCore on generated synthetic cases so the JavaScript port can be compared with it. |
 
 Built only with SwiftUI, SwiftData, Swift Charts and HealthKit. No third-party packages.

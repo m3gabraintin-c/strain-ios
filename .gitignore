@@ -28,3 +28,6 @@ Strain-Backup*.json
 *.csv
 Screenshots/
 Simulator Screenshot*.png
+
+# Web version exports
+strain-backup*.json
