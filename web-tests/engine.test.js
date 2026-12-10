@@ -62,3 +62,19 @@ test("progress maths matches Swift", () => {
     for (const k in w) near(w[k], c.weeklyVolume[k], k);
   }
 });
+
+// Same cases as timingAveragesAcrossMidnight and oneRepMaxOnlyInReliableRange in SleepQualityTests.swift (tests run with TZ=UTC).
+test("sleep timing, debt and one-rep max match Swift", () => {
+  const base = Date.UTC(2026, 2, 1);
+  const nights = [[-60, 420], [60, 480], [0, 450]].map(([s, e], i) => ({ start: base + i * 864e5 + s * 6e4, end: base + i * 864e5 + e * 6e4 }));
+  const t = E.sleepTiming(nights);
+  assert.equal(t.bedtime, 720); assert.equal(t.bedtimeSD, 60);
+  assert.equal(t.wake, 1170); assert.equal(t.wakeSD, 30);
+  assert.equal(t.word, "Fairly steady");
+  assert.equal(E.sleepTiming(nights.slice(0, 2)), null);
+  assert.equal(E.sleepDebt([7, 9, 6.5], 8), 2.5);
+  assert.equal(E.estimatedOneRepMax(100, 1), 100);
+  assert.equal(E.estimatedOneRepMax(90, 10), 120);
+  assert.equal(E.estimatedOneRepMax(50, 20), null);
+  assert.equal(E.estimatedOneRepMax(0, 5), null);
+});

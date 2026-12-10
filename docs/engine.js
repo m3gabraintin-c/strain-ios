@@ -323,3 +323,23 @@ export const loadState = r =>
   r > 1.5 ? { text: "Well above usual", tone: "low" } : r > 1.3 ? { text: "Above usual", tone: "okay" }
   : r < 0.8 ? { text: "Lighter than usual", tone: "good" } : { text: "Balanced", tone: "good" };
 export const band = score => (score >= 67 ? "good" : score >= 34 ? "okay" : "low");
+
+// ---------- sleep timing, sleep debt, one-rep max (SleepMath.timing/debt, ProgressMath.estimatedOneRepMax) ----------
+
+/** Minutes after noon, so bedtimes either side of midnight average sensibly (11 pm = 660, 1 am = 780). */
+export const fromNoon = ms => { const d = new Date(ms), m = d.getHours() * 60 + d.getMinutes() + d.getSeconds() / 60; return (m < 720 ? m + 1440 : m) - 720; };
+
+/** { bedtime, wake, bedtimeSD, wakeSD, nights, word } from nights with start/end in ms; null under 3 nights. */
+export function sleepTiming(nights) {
+  if (nights.length < 3) return null;
+  const stats = xs => { const m = mean(xs); return [m, Math.sqrt(xs.reduce((a, x) => a + (x - m) ** 2, 0) / (xs.length - 1))]; };
+  const [bedtime, bedtimeSD] = stats(nights.map(n => fromNoon(n.start))), [wake, wakeSD] = stats(nights.map(n => fromNoon(n.end)));
+  const v = (bedtimeSD + wakeSD) / 2;
+  return { bedtime, wake, bedtimeSD, wakeSD, nights: nights.length, word: v <= 30 ? "Steady" : v <= 60 ? "Fairly steady" : "Irregular" };
+}
+
+/** Hours short of the target, added up. Nights above target don't pay debt back. */
+export const sleepDebt = (hours, targetHours) => hours.reduce((a, h) => a + Math.max(0, targetHours - h), 0);
+
+/** Epley, only for 1–12 reps with weight. */
+export const estimatedOneRepMax = (weightKg, reps) => (weightKg > 0 && reps >= 1 && reps <= 12 ? (reps === 1 ? weightKg : weightKg * (1 + reps / 30)) : null);

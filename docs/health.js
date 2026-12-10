@@ -86,6 +86,12 @@ const ASLEEP = new Set(["HKCategoryValueSleepAnalysisAsleep", "HKCategoryValueSl
 const AVERAGED = { HKQuantityTypeIdentifierRestingHeartRate: "restingHR",
   HKQuantityTypeIdentifierHeartRateVariabilitySDNN: "hrvMs", HKQuantityTypeIdentifierHeartRate: "heartRate" };
 
+// Overnight readings, averaged over each night (HealthModel.nightVitals).
+const VITALS = { HKQuantityTypeIdentifierRespiratoryRate: "breathsPerMinute", HKQuantityTypeIdentifierOxygenSaturation: "oxygenPercent",
+  HKQuantityTypeIdentifierAppleSleepingWristTemperature: "wristTempC" };
+const vitalValue = (field, v, unit) =>
+  field === "oxygenPercent" ? (v <= 1.5 ? v * 100 : v) : field === "wristTempC" && unit === "degF" ? (v - 32) / 1.8 : v;
+
 function attr(tag, name) {
   const i = tag.indexOf(` ${name}="`);
   if (i < 0) return null;
@@ -107,7 +113,7 @@ export async function importHealthExport(file, { name = file.name ?? "", now = n
   const today = dayKey(now);
   const first = shiftKey(today, -(HISTORY_DAYS - 1));
   const roughStart = shiftKey(first, -2);            // cheap text filter before parsing dates; time zones settle it later
-  const sums = {}, energy = {}, sleep = [], staged = [], workouts = [];
+  const sums = {}, energy = {}, sleep = [], staged = [], workouts = [], vitals = [], hrTimes = [], hrValues = [];
   let workout = null;
 
   const add = (day, field, v) => { const d = (sums[day] ??= {}); const s = (d[field] ??= [0, 0]); s[0] += v; s[1] += 1; };
@@ -150,10 +156,17 @@ export async function importHealthExport(file, { name = file.name ?? "", now = n
       if (STAGE[value]) staged.push({ stage: STAGE[value], start, end });
       return;
     }
+    const vital = VITALS[type];
+    if (vital) {
+      const v = parseFloat(attr(tag, "value")), start = time(startText), end = time(attr(tag, "endDate")) || start;
+      if (isFinite(v)) vitals.push({ field: vital, mid: (start + end) / 2, v: vitalValue(vital, v, attr(tag, "unit")) });
+      return;
+    }
     const field = AVERAGED[type];
     if (!field && type !== "HKQuantityTypeIdentifierActiveEnergyBurned") return;
     const value = parseFloat(attr(tag, "value"));
     if (!isFinite(value)) return;
+    if (field === "heartRate") { hrTimes.push(time(startText)); hrValues.push(value); }
     const day = dayKey(new Date(time(startText)));
     if (field) { add(day, field, value); return; }
     // iPhone and Apple Watch both record energy; adding them would double count, so each day keeps its largest source.
@@ -194,7 +207,35 @@ export async function importHealthExport(file, { name = file.name ?? "", now = n
   for (const [day, hours] of Object.entries(sleepHoursByWakeDay(sleep))) put(day, "sleepHours", hours);
   const sleepNights = Object.fromEntries(Object.entries(sleepNightsByWakeDay(staged)).filter(([day]) => day >= first && day <= today));
   const firstMs = keyToDate(first).getTime();
-  return { days, sleepNights, workouts: workouts.filter(w => w.start >= firstMs).sort((a, b) => b.start - a.start), importedAt: now.getTime() };
+  const kept = workouts.filter(w => w.start >= firstMs).sort((a, b) => b.start - a.start);
+  workoutHeartRates(kept, hrTimes, hrValues);
+  return { days, sleepNights, nightVitals: nightVitals(sleepNights, vitals), workouts: kept, importedAt: now.getTime() };
+}
+
+/** { day: { breathsPerMinute, oxygenPercent, wristTempC } }: samples whose midpoint falls inside that night. */
+function nightVitals(nights, samples) {
+  const out = {};
+  for (const [day, n] of Object.entries(nights)) {
+    const sums = {};
+    for (const x of samples) if (x.mid >= n.start && x.mid <= n.end) { const s = (sums[x.field] ??= [0, 0]); s[0] += x.v; s[1]++; }
+    if (Object.keys(sums).length) out[day] = Object.fromEntries(Object.entries(sums).map(([f, [s, c]]) => [f, s / c]));
+  }
+  return out;
+}
+
+/** Adds w.heartRates = [[seconds from start, bpm], …], at most one reading per 10 s, to each workout with readings. */
+function workoutHeartRates(workouts, times, values) {
+  const order = times.map((_, i) => i).sort((a, b) => times[a] - times[b]);
+  const t = order.map(i => times[i]), v = order.map(i => values[i]);
+  const firstAtOrAfter = x => { let lo = 0, hi = t.length; while (lo < hi) { const m = (lo + hi) >> 1; if (t[m] < x) lo = m + 1; else hi = m; } return lo; };
+  for (const w of workouts) {
+    const end = w.start + (w.durationMinutes ?? 0) * 6e4, rates = [];
+    for (let i = firstAtOrAfter(w.start); i < t.length && t[i] <= end; i++) {
+      const sec = Math.round((t[i] - w.start) / 1000);
+      if (!rates.length || sec - rates[rates.length - 1][0] >= 10) rates.push([sec, Math.round(v[i])]);
+    }
+    if (rates.length) w.heartRates = rates;
+  }
 }
 
 // ---------- CSV of daily numbers (an alternative to the full export) ----------

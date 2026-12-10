@@ -202,7 +202,7 @@ struct SleepPatternCard: View {
                     if !week.isEmpty {
                         let debt = SleepMath.debt(week, targetHours: sleepTarget)
                         StatTile(title: "Sleep debt", value: debt < 1 / 60 ? "None" : hoursText(debt),
-                                 detail: "short of your target over \(week.count) of the last 7 nights")
+                                 detail: week.count == 7 ? "short of your target over the last 7 nights" : "short of your target over \(week.count) of the last 7 nights")
                     }
                     if let t = SleepMath.timing(recent, calendar: calendar) {
                         StatTile(title: "Usually asleep", value: clock(t.bedtime), detail: "± \(Int(t.bedtimeSD.rounded())) min")

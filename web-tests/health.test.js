@@ -25,6 +25,16 @@ const xml = [
   `<Record type="HKCategoryTypeIdentifierSleepAnalysis" sourceName="Watch" startDate="2026-03-08 22:00:00 +0000" endDate="2026-03-09 07:00:00 +0000" value="HKCategoryValueSleepAnalysisInBed"/>`,
   `<Record type="HKCategoryTypeIdentifierSleepAnalysis" sourceName="Watch" startDate="2026-03-09 06:30:00 +0000" endDate="2026-03-09 06:45:00 +0000" value="HKCategoryValueSleepAnalysisAwake"/>`,
   `<Record type="HKCategoryTypeIdentifierSleepAnalysis" sourceName="Watch" startDate="2026-03-09 06:45:00 +0000" endDate="2026-03-09 07:00:00 +0000" value="HKCategoryValueSleepAnalysisAsleepREM"/>`,
+  // Overnight readings: inside the night count, the afternoon one doesn't. Oxygen comes as a fraction.
+  rec("HKQuantityTypeIdentifierRespiratoryRate", "2026-03-09 02:00:00 +0000", "2026-03-09 02:00:00 +0000", "14"),
+  rec("HKQuantityTypeIdentifierRespiratoryRate", "2026-03-09 04:00:00 +0000", "2026-03-09 04:00:00 +0000", "15"),
+  rec("HKQuantityTypeIdentifierRespiratoryRate", "2026-03-09 15:00:00 +0000", "2026-03-09 15:00:00 +0000", "30"),
+  rec("HKQuantityTypeIdentifierOxygenSaturation", "2026-03-09 03:00:00 +0000", "2026-03-09 03:00:00 +0000", "0.97"),
+  // Heart rate during the run: every 5 s is thinned to every 10 s; the one after the run is left out.
+  rec("HKQuantityTypeIdentifierHeartRate", "2026-03-09 17:00:05 +0000", "2026-03-09 17:00:05 +0000", "120"),
+  rec("HKQuantityTypeIdentifierHeartRate", "2026-03-09 17:00:00 +0000", "2026-03-09 17:00:00 +0000", "110"),
+  rec("HKQuantityTypeIdentifierHeartRate", "2026-03-09 17:00:10 +0000", "2026-03-09 17:00:10 +0000", "130"),
+  rec("HKQuantityTypeIdentifierHeartRate", "2026-03-09 17:45:00 +0000", "2026-03-09 17:45:00 +0000", "80"),
   // Too old: outside the 120 days.
   rec("HKQuantityTypeIdentifierRestingHeartRate", "2025-01-01 08:00:00 +0000", "2025-01-01 08:00:00 +0000", "99"),
   `<Workout workoutActivityType="HKWorkoutActivityTypeRunning" duration="0.5" durationUnit="hr" startDate="2026-03-09 17:00:00 +0000" endDate="2026-03-09 17:30:00 +0000">`,
@@ -58,6 +68,9 @@ function check(r) {
   assert.equal(d["2026-03-10"].restingHR, 52);
   assert.equal(d["2026-03-09"].hrvMs, 48.5);
   assert.equal(d["2026-03-08"].heartRate, 70);
+  assert.deepEqual(r.nightVitals["2026-03-09"], { breathsPerMinute: 14.5, oxygenPercent: 97 });
+  assert.deepEqual(r.workouts[0].heartRates, [[0, 110], [10, 130]]);
+  assert.equal(r.workouts[1].heartRates, undefined);
   assert.ok(Math.abs(d["2026-03-09"].activeEnergyKcal - 400) < 1e-9);   // Watch 300 + 100 (418.4 kJ); iPhone's 250 is a smaller source
   assert.equal(d["2026-03-09"].sleepHours, 7.75);                        // 23:00-06:30 merged plus REM 06:45-07:00, in-bed ignored
   // Stages: the Watch's core beats the iPhone's plain asleep where they overlap; awake inside the night counts.

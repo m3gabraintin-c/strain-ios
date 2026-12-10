@@ -195,3 +195,14 @@ details.table thead th:last-child { text-align: right; }
         font-weight: 700; color: #000; }
 .item[aria-pressed=true] .tick { background: var(--strength); border-color: var(--strength); }
 input[type=search] { font: inherit; width: 100%; padding: 11px 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); color: inherit; min-height: 44px; }
+
+/* Weekly summary calendar, rest timer and personal-best notice */
+.cal { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; justify-items: center; }
+.cal small { color: var(--muted); font-size: .7rem; }
+.cal i { width: 18px; height: 18px; border-radius: 50%; background: color-mix(in srgb, var(--muted) 25%, transparent); }
+.cal i.on { background: var(--recovery); }
+.cal i.future { opacity: .35; }
+.cal i.today { outline: 1.5px solid var(--text, currentColor); outline-offset: 1px; }
+.rest-bar { gap: 8px; align-items: center; }
+.best-notice { margin: 0; padding: 8px 12px; border-radius: 999px; text-align: center; font-weight: 700;
+  color: var(--energy); background: color-mix(in srgb, var(--energy) 16%, transparent); }
