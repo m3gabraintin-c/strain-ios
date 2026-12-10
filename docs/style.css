@@ -8,6 +8,7 @@
           --accent: #c95a0e; --strength: #c4412a; --warn-bg: #fff4d6; --warn-line: #b07800; }
 }
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }  /* .pill/.btn set display, which would override hidden */
 body { margin: 0; background: var(--canvas); color: var(--text);
        padding: env(safe-area-inset-top) max(16px, env(safe-area-inset-right)) 32px max(16px, env(safe-area-inset-left)); }
 main, .top, footer { max-width: 560px; margin: 0 auto; }
