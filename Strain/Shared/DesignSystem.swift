@@ -75,6 +75,8 @@ struct CardHeader: View {
     let symbol: String
     let color: Color
     var trailing: String? = nil
+    /// Chevron that marks the card as tappable.
+    var showsChevron = false
 
     var body: some View {
         HStack(spacing: 10) {
@@ -83,6 +85,10 @@ struct CardHeader: View {
             Spacer(minLength: 4)
             if let trailing {
                 Text(trailing).font(.caption).foregroundStyle(.secondary)
+            }
+            if showsChevron {
+                Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.tertiary)
+                    .accessibilityHidden(true)
             }
         }
         .accessibilityElement(children: .combine)
@@ -102,6 +108,18 @@ struct IconChip: View {
             .frame(width: size, height: size)
             .background(color.opacity(0.16), in: .rect(cornerRadius: size * 0.3, style: .continuous))
             .accessibilityHidden(true)
+    }
+}
+
+/// Press feedback for tappable cards (the touch equivalent of hover), plus a pointer highlight.
+struct CardButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.97 : 1)
+            .opacity(configuration.isPressed ? 0.85 : 1)
+            .animation(.spring(duration: 0.2), value: configuration.isPressed)
+            .contentShape(.rect(cornerRadius: Theme.radius, style: .continuous))
+            .hoverEffect(.highlight)
     }
 }
 
@@ -259,6 +277,10 @@ struct Sparkline: View {
     var bars = false
     var showAxes = false
     var band: Baseline? = nil
+    /// Non-nil makes days tappable: the tapped day shows a callout with this text.
+    var format: ((Double) -> String)? = nil
+
+    @State private var selected: Date?
 
     /// Y range fitted to the data (and band) so lines aren't flattened by a zero baseline.
     private var domain: ClosedRange<Double> {
@@ -282,6 +304,7 @@ struct Sparkline: View {
                     BarMark(x: .value("Day", day, unit: .day), y: .value("Value", value))
                         .foregroundStyle(LinearGradient(colors: [color, color.opacity(0.45)], startPoint: .top, endPoint: .bottom))
                         .clipShape(.rect(cornerRadius: 3))
+                        .opacity(selected == nil || selected == day ? 1 : 0.4)
                 } else {
                     AreaMark(x: .value("Day", day, unit: .day), yStart: .value("Floor", floor), yEnd: .value("Value", value))
                         .foregroundStyle(LinearGradient(colors: [color.opacity(0.22), color.opacity(0.0)], startPoint: .top, endPoint: .bottom))
@@ -292,12 +315,17 @@ struct Sparkline: View {
                         .interpolationMethod(.monotone)
                 }
             }
-            if !bars, let last = points.last {
+            if !bars, let last = points.last, selected == nil {
                 PointMark(x: .value("Day", last.0, unit: .day), y: .value("Value", last.1))
                     .foregroundStyle(color)
                     .symbolSize(50)
             }
+            if let format, let sel = points.first(where: { $0.0 == selected }) {
+                SelectionMarks(date: sel.0, value: sel.1, unit: .day, color: color, showPoint: !bars,
+                               title: sel.0.formatted(.dateTime.weekday(.abbreviated).day().month()), text: format(sel.1))
+            }
         }
+        .tapToSelect(points.map(\.0), $selected, enabled: format != nil)
         .chartYScale(domain: domain)
         .chartXAxis(showAxes ? .automatic : .hidden)
         .chartYAxis(showAxes ? .automatic : .hidden)
@@ -323,4 +351,70 @@ func workoutSymbol(_ name: String) -> String {
                                    ("hiit", "figure.highintensity.intervaltraining"), ("row", "figure.rower"),
                                    ("danc", "figure.dance"), ("tennis", "figure.tennis"), ("core", "figure.core.training")]
     return map.first { n.contains($0.0) }?.1 ?? "figure.mixed.cardio"
+}
+
+// MARK: - Chart selection
+
+/// Dashed rule, optional highlighted point and a callout for the selected x value.
+struct SelectionMarks: ChartContent {
+    let date: Date
+    let value: Double
+    let unit: Calendar.Component
+    let color: Color
+    var showPoint = true
+    let title: String
+    let text: String
+
+    var body: some ChartContent {
+        RuleMark(x: .value("Selected", date, unit: unit))
+            .foregroundStyle(color.opacity(0.6))
+            .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
+            .annotation(position: .top, spacing: 2,
+                        overflowResolution: .init(x: .fit(to: .chart), y: .fit(to: .chart))) {
+                ChartCallout(title: title, text: text, color: color)
+            }
+        if showPoint {
+            PointMark(x: .value("Selected", date, unit: unit), y: .value("Value", value))
+                .foregroundStyle(color)
+                .symbolSize(110)
+        }
+    }
+}
+
+struct ChartCallout: View {
+    let title: String
+    let text: String
+    let color: Color
+
+    var body: some View {
+        VStack(spacing: 1) {
+            Text(text).font(.caption.bold()).monospacedDigit()
+            Text(title).font(.caption2).foregroundStyle(.secondary)
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 5)
+        .background(.regularMaterial, in: .rect(cornerRadius: 8, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(color.opacity(0.6), lineWidth: 1))
+    }
+}
+
+extension View {
+    /// Tap a chart to select the nearest x date; tap the same date again to clear it.
+    func tapToSelect(_ dates: [Date], _ selection: Binding<Date?>, enabled: Bool = true) -> some View {
+        chartOverlay { proxy in
+            if enabled {
+                GeometryReader { geo in
+                    Rectangle().fill(.clear).contentShape(Rectangle())
+                        .onTapGesture { location in
+                            guard let frame = proxy.plotFrame,
+                                  let tapped = proxy.value(atX: location.x - geo[frame].minX, as: Date.self),
+                                  let nearest = dates.min(by: { abs($0.timeIntervalSince(tapped)) < abs($1.timeIntervalSince(tapped)) })
+                            else { return }
+                            selection.wrappedValue = selection.wrappedValue == nearest ? nil : nearest
+                        }
+                        .sensoryFeedback(.selection, trigger: selection.wrappedValue)
+                }
+            }
+        }
+    }
 }

@@ -1,0 +1,417 @@
+import Charts
+import SwiftUI
+import StrainCore
+
+/// The Health metrics Strain charts, with everything a chart or detail sheet needs.
+enum Metric: String, Identifiable, CaseIterable {
+    case sleep, restingHR, hrv, heartRate, energy
+    var id: Self { self }
+
+    var title: String {
+        switch self {
+        case .sleep: "Sleep"
+        case .restingHR: "Resting heart rate"
+        case .hrv: "HRV (SDNN)"
+        case .heartRate: "Heart rate (daily average)"
+        case .energy: "Active energy"
+        }
+    }
+    var shortTitle: String {
+        switch self {
+        case .sleep: "Sleep"
+        case .restingHR: "Resting HR"
+        case .hrv: "HRV"
+        case .heartRate: "Heart rate"
+        case .energy: "Energy"
+        }
+    }
+    var symbol: String {
+        switch self {
+        case .sleep: "moon.zzz.fill"
+        case .restingHR: "heart.fill"
+        case .hrv: "waveform.path.ecg"
+        case .heartRate: "heart.text.square.fill"
+        case .energy: "flame.fill"
+        }
+    }
+    var color: Color {
+        switch self {
+        case .sleep: Theme.sleep
+        case .restingHR, .heartRate: Theme.heart
+        case .hrv: Theme.hrv
+        case .energy: Theme.energy
+        }
+    }
+    var keyPath: KeyPath<DayMetrics, Double?> {
+        switch self {
+        case .sleep: \.sleepHours
+        case .restingHR: \.restingHR
+        case .hrv: \.hrvMs
+        case .heartRate: \.heartRate
+        case .energy: \.activeEnergyKcal
+        }
+    }
+    var digits: Int { self == .sleep ? 1 : 0 }
+    var unit: String {
+        switch self {
+        case .sleep: "h"
+        case .restingHR, .heartRate: "bpm"
+        case .hrv: "ms"
+        case .energy: "kcal"
+        }
+    }
+    /// Used in the "No data found" help.
+    var what: String {
+        switch self {
+        case .sleep: "sleep"
+        case .restingHR: "resting heart rate"
+        case .hrv: "HRV"
+        case .heartRate: "heart rate"
+        case .energy: "active energy"
+        }
+    }
+    var polarity: Polarity {
+        switch self {
+        case .sleep, .hrv: .higherBetter
+        case .restingHR: .lowerBetter
+        case .heartRate, .energy: .neutral
+        }
+    }
+    var bars: Bool { self == .energy }
+    var about: String {
+        switch self {
+        case .sleep: "Asleep time only (core, deep, REM and unspecified asleep), not time in bed. Overlapping records from iPhone and Apple Watch are merged, and each night counts for the day you wake up. Sleep is 30% of recovery: hours ÷ your sleep target × 100."
+        case .restingHR: "Apple Watch's daily resting heart rate. Lower than your usual tends to mean better recovery. It is 30% of recovery: 50 at your 28-day average, ±25 per standard deviation, inverted."
+        case .hrv: "Heart rate variability (SDNN), the daily average of Apple Watch readings. Higher than your usual tends to mean better recovery. It is 40% of recovery: 50 at your 28-day average, ±25 per standard deviation."
+        case .heartRate: "Average of all heart rate readings that day. Shown for context only; it doesn't affect the recommendation."
+        case .energy: "Active energy from iPhone and Apple Watch, counted once per day without double counting. Today is a partial day. The 7-day average ÷ 28-day average is the activity load ratio."
+        }
+    }
+    func format(_ value: Double) -> String { formatted(value, digits, unit) }
+}
+
+// MARK: - Shared detail pieces
+
+/// Small labelled value used in detail sheets.
+struct StatTile: View {
+    let title: String
+    let value: String
+    var detail: String? = nil
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Caption(title)
+            Text(value).font(.headline).monospacedDigit()
+            if let detail { Text(detail).font(.caption2).foregroundStyle(.secondary) }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .background(Theme.canvas, in: .rect(cornerRadius: 14, style: .continuous))
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// Sheet chrome: inline title, Done button, drag indicator.
+struct DetailSheet<Content: View>: View {
+    let title: String
+    @ViewBuilder var content: Content
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            CardPage { content }
+                .navigationTitle(title)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+                }
+        }
+        .presentationDragIndicator(.visible)
+    }
+}
+
+private func dayText(_ d: Date) -> String { d.formatted(.dateTime.weekday(.abbreviated).day().month()) }
+
+// MARK: - Metric detail
+
+struct MetricDetailView: View {
+    let metric: Metric
+    let snapshot: HealthSnapshot
+    var sleepTarget: Double? = nil
+    @State var range: Int
+
+    private var calendar: Calendar { .autoupdatingCurrent }
+
+    var body: some View {
+        let today = calendar.startOfDay(for: .now)
+        let values = (0..<range).reversed().compactMap { i -> (Date, Double)? in
+            let d = calendar.date(byAdding: .day, value: -i, to: today)!
+            return snapshot.days[d]?[keyPath: metric.keyPath].map { (d, $0) }
+        }
+        let base = Baseline(values.map(\.1))
+        DetailSheet(title: metric.shortTitle) {
+            Picker("Range", selection: $range) {
+                Text("7 days").tag(7)
+                Text("28 days").tag(28)
+                Text("90 days").tag(90)
+            }
+            .pickerStyle(.segmented)
+            Card {
+                CardHeader(title: metric.title, symbol: metric.symbol, color: metric.color)
+                if values.isEmpty {
+                    NoDataHelp(what: metric.what)
+                } else {
+                    Sparkline(points: values, color: metric.color, bars: metric.bars, showAxes: true,
+                              band: metric.bars ? nil : base, format: metric.format)
+                        .frame(height: 240)
+                        .accessibilityLabel(metric.title)
+                    Caption("Tap a day to see its value. Tap it again to clear." + (metric.bars ? "" : " Shaded band: your usual range."))
+                }
+            }
+            if let base, let latest = values.last,
+               let low = values.min(by: { $0.1 < $1.1 }), let high = values.max(by: { $0.1 < $1.1 }) {
+                Card {
+                    CardHeader(title: "Last \(range) days", symbol: "list.bullet.rectangle.fill", color: metric.color)
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), spacing: 10)], spacing: 10) {
+                        StatTile(title: "Latest", value: metric.format(latest.1), detail: dayText(latest.0))
+                        StatTile(title: "Average", value: metric.format(base.mean))
+                        StatTile(title: "Lowest", value: metric.format(low.1), detail: dayText(low.0))
+                        StatTile(title: "Highest", value: metric.format(high.1), detail: dayText(high.0))
+                        if let sd = base.sd, sd > 0, !metric.bars {
+                            StatTile(title: "Usual range", value: "\(metric.format(base.mean - sd)) – \(metric.format(base.mean + sd))",
+                                     detail: "average ± 1 SD")
+                        }
+                        StatTile(title: "Days with data", value: "\(values.count) of \(range)")
+                        if metric == .sleep, let sleepTarget {
+                            StatTile(title: "Sleep target", value: metric.format(sleepTarget),
+                                     detail: "\(values.filter { $0.1 >= sleepTarget }.count) nights reached it")
+                        }
+                    }
+                }
+            }
+            Card {
+                CardHeader(title: "About this metric", symbol: "info.circle.fill", color: .secondary)
+                Text(metric.about).font(.subheadline)
+            }
+        }
+    }
+}
+
+// MARK: - Recovery detail
+
+struct RecoveryDetailView: View {
+    let assessment: Assessment
+    let sleepTarget: Double
+
+    var body: some View {
+        DetailSheet(title: "Recovery") {
+            RecommendationCard(assessment: assessment)
+            ForEach(RecoveryKind.allCases, id: \.self) { kind in
+                component(kind, assessment.components.first { $0.kind == kind })
+            }
+            Card {
+                CardHeader(title: "How the score turns into advice", symbol: "info.circle.fill", color: .secondary)
+                band("67–100", "Strong: Do more", Theme.good)
+                band("34–66", "Fair: Keep it steady", Theme.okay)
+                band("0–33", "Low: Do less", Theme.low)
+                Caption("A load ratio above 1.3 makes the advice one level easier; above 1.5 it is always Do less. Missing parts are re-weighted.")
+            }
+        }
+    }
+
+    private func component(_ kind: RecoveryKind, _ c: ComponentScore?) -> some View {
+        Card {
+            HStack(spacing: 16) {
+                Ring(progress: c.map { $0.score / 100 }, color: kind.color, lineWidth: 8) {
+                    Text(c.map { "\(Int($0.score.rounded()))" } ?? "—").font(.headline).monospacedDigit()
+                }
+                .frame(width: 70, height: 70)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(kind.rawValue).font(.headline)
+                    Caption("Weight \(Int(kind.weight * 100))% of recovery")
+                    if let c {
+                        Text(rawLine(kind, c)).font(.subheadline)
+                    } else {
+                        Text("No data today. The other parts are re-weighted.").font(.subheadline).foregroundStyle(.secondary)
+                    }
+                }
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func rawLine(_ kind: RecoveryKind, _ c: ComponentScore) -> String {
+        let (digits, unit) = kind == .sleep ? (1, "h") : kind == .hrv ? (0, "ms") : (0, "bpm")
+        let today = formatted(c.value, digits, unit)
+        if kind == .sleep { return "Last night \(today) · target \(formatted(sleepTarget, 1, "h"))" }
+        guard let mean = c.baselineMean else { return "Today \(today)" }
+        let sd = c.baselineSD.map { " ± \(formatted($0, digits, unit))" } ?? ""
+        return "Today \(today) · usual \(formatted(mean, digits, unit))\(sd)"
+    }
+
+    private func band(_ range: String, _ text: String, _ color: Color) -> some View {
+        HStack(spacing: 10) {
+            Circle().fill(color).frame(width: 10, height: 10).accessibilityHidden(true)
+            Text(range).font(.subheadline.weight(.semibold)).monospacedDigit().frame(width: 64, alignment: .leading)
+            Text(text).font(.subheadline)
+        }
+    }
+}
+
+// MARK: - Load
+
+/// Load ratio for each date, from complete days before it.
+func loadPoints(_ s: HealthSnapshot, _ strength: StrengthInput, dates: [Date], calendar: Calendar) -> [(Date, Double)] {
+    let engine = RecommendationEngine(calendar: calendar)
+    let all = strength.merged(into: s.days, calendar: calendar)
+    return dates.compactMap { d in
+        engine.loadResult(endingBefore: d, days: all, firstLogDay: strength.firstLogDay).ratio.map { (d, $0) }
+    }
+}
+
+/// Load ratio line over green/yellow/red zones; tap a day for its value.
+struct LoadRatioChart: View {
+    let points: [(Date, Double)]
+    var height: CGFloat = 190
+    @State private var selected: Date?
+
+    var body: some View {
+        if let first = points.first?.0, let last = points.last?.0 {
+            let top = max(2.0, (points.map(\.1).max() ?? 0) + 0.1)
+            VStack(alignment: .leading, spacing: 12) {
+            Chart {
+                zone(first, last, 0, 1.3, Theme.good)
+                zone(first, last, 1.3, 1.5, Theme.okay)
+                zone(first, last, 1.5, top, Theme.low)
+                ForEach(points, id: \.0) { day, ratio in
+                    LineMark(x: .value("Day", day, unit: .day), y: .value("Load ratio", ratio))
+                        .foregroundStyle(Theme.load)
+                        .lineStyle(StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                        .interpolationMethod(.monotone)
+                }
+                if let sel = points.first(where: { $0.0 == selected }) {
+                    SelectionMarks(date: sel.0, value: sel.1, unit: .day, color: Theme.load,
+                                   title: dayText(sel.0),
+                                   text: "\(sel.1.formatted(.number.precision(.fractionLength(2))))× · \(LoadGauge.state(sel.1).text)")
+                }
+            }
+            .chartYScale(domain: 0...top)
+            .tapToSelect(points.map(\.0), $selected)
+            .frame(height: height)
+            .accessibilityLabel("Load ratio")
+            HStack(spacing: 12) {
+                legend("Balanced", Theme.good)
+                legend("Above 1.3", Theme.okay)
+                legend("Above 1.5", Theme.low)
+            }
+            }
+        }
+    }
+
+    private func zone(_ from: Date, _ to: Date, _ low: Double, _ high: Double, _ color: Color) -> some ChartContent {
+        RectangleMark(xStart: .value("Start", from, unit: .day), xEnd: .value("End", to, unit: .day),
+                      yStart: .value("Low", low), yEnd: .value("High", high))
+            .foregroundStyle(color.opacity(0.12))
+    }
+
+    private func legend(_ text: String, _ color: Color) -> some View {
+        Label { Text(text) } icon: { Circle().fill(color).frame(width: 8, height: 8) }
+            .font(.caption2)
+            .foregroundStyle(.secondary)
+    }
+}
+
+struct LoadDetailView: View {
+    let snapshot: HealthSnapshot
+    let strength: StrengthInput
+    @State var range = 28
+
+    private var calendar: Calendar { .autoupdatingCurrent }
+
+    var body: some View {
+        let today = calendar.startOfDay(for: .now)
+        let load = RecommendationEngine(calendar: calendar)
+            .loadResult(endingBefore: today, days: strength.merged(into: snapshot.days, calendar: calendar),
+                        firstLogDay: strength.firstLogDay)
+        let dates = (0..<range).reversed().map { calendar.date(byAdding: .day, value: -$0, to: today)! }
+        let points = loadPoints(snapshot, strength, dates: dates, calendar: calendar)
+        DetailSheet(title: "Training load") {
+            LoadCard(load: load)
+            Card {
+                CardHeader(title: "Today's ratios", symbol: "divide.circle.fill", color: Theme.load)
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), spacing: 10)], spacing: 10) {
+                    StatTile(title: "Activity ratio", value: ratioText(load.activityRatio), detail: "7-day ÷ 28-day energy")
+                    StatTile(title: "Strength ratio", value: ratioText(load.strengthRatio), detail: "7-day ÷ 28-day minutes × effort")
+                }
+                Caption(load.strengthRatio == nil
+                        ? "Strength ratio needs 14 days of log history and sessions with duration and effort."
+                        : "The higher of the two is the load ratio.")
+            }
+            Picker("Range", selection: $range) {
+                Text("7 days").tag(7)
+                Text("28 days").tag(28)
+                Text("90 days").tag(90)
+            }
+            .pickerStyle(.segmented)
+            Card {
+                CardHeader(title: "Load ratio history", symbol: "chart.xyaxis.line", color: Theme.load)
+                if points.isEmpty {
+                    Caption("No load ratio yet. It needs active energy data or 14 days of strength log history.")
+                } else {
+                    LoadRatioChart(points: points, height: 220)
+                    Caption("Tap a day to see its ratio.")
+                }
+            }
+            Card {
+                CardHeader(title: "What the zones mean", symbol: "info.circle.fill", color: .secondary)
+                Text("Up to 1.3: your last week matches your usual training. Above 1.3: the advice becomes one level easier. Above 1.5: always Do less. Uses complete days ending yesterday.")
+                    .font(.subheadline)
+            }
+        }
+    }
+
+    private func ratioText(_ r: Double?) -> String {
+        r.map { $0.formatted(.number.precision(.fractionLength(2))) + "×" } ?? "Not available"
+    }
+}
+
+// MARK: - Workout
+
+struct WorkoutDetailView: View {
+    let workout: WorkoutSummary
+    /// Longest workout in the range shown, for the comparison bar.
+    let longest: TimeInterval
+
+    var body: some View {
+        DetailSheet(title: "Workout") {
+            Card(padding: 20) {
+                VStack(spacing: 8) {
+                    IconChip(symbol: workoutSymbol(workout.name), color: Theme.recovery, size: 64)
+                    Text(workout.name).font(.title2.bold())
+                    Caption(workout.start.formatted(date: .complete, time: .omitted))
+                }
+                .frame(maxWidth: .infinity)
+            }
+            Card {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), spacing: 10)], spacing: 10) {
+                    StatTile(title: "Time", value: "\(workout.start.formatted(date: .omitted, time: .shortened)) – \(workout.start.addingTimeInterval(workout.duration).formatted(date: .omitted, time: .shortened))")
+                    StatTile(title: "Duration", value: Duration.seconds(workout.duration).formatted(.units(allowed: [.hours, .minutes], width: .abbreviated)))
+                    StatTile(title: "Active energy", value: workout.energyKcal.map { formatted($0, 0, "kcal") } ?? "Not recorded")
+                    if let kcal = workout.energyKcal, workout.duration > 0 {
+                        StatTile(title: "Per minute", value: formatted(kcal / (workout.duration / 60), 1, "kcal"))
+                    }
+                }
+                Caption("Duration compared with your longest workout in this range")
+                GeometryReader { g in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(Theme.recovery.opacity(0.15))
+                        Capsule().fill(Theme.recovery).frame(width: max(8, g.size.width * workout.duration / max(longest, 1)))
+                    }
+                }
+                .frame(height: 10)
+                .accessibilityHidden(true)
+            }
+        }
+        .presentationDetents([.medium, .large])
+    }
+}

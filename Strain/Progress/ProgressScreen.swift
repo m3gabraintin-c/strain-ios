@@ -18,7 +18,7 @@ struct ProgressScreen: View {
                 }
                 ForEach(used) { ex in
                     NavigationLink { ExerciseProgressView(exercise: ex) } label: { summary(ex) }
-                        .buttonStyle(.plain)
+                        .buttonStyle(CardButtonStyle())
                 }
             }
             .navigationTitle("Progress")
@@ -57,14 +57,24 @@ struct WeekBars: View {
     let points: [(week: Date, value: Double)]
     var highlightLast = false
     var showAxes = false
+    /// Non-nil makes weeks tappable: the tapped week shows a callout with this text.
+    var format: ((Double) -> String)? = nil
+    @State private var selected: Date?
 
     var body: some View {
-        Chart(Array(points.enumerated()), id: \.offset) { i, p in
-            BarMark(x: .value("Week", p.week, unit: .weekOfYear), y: .value("Value", p.value))
-                .foregroundStyle(LinearGradient(colors: [Theme.strength, Theme.load.opacity(0.6)], startPoint: .top, endPoint: .bottom))
-                .opacity(highlightLast && i < points.count - 1 ? 0.55 : 1)
-                .clipShape(.rect(cornerRadius: 4))
+        Chart {
+            ForEach(Array(points.enumerated()), id: \.offset) { i, p in
+                BarMark(x: .value("Week", p.week, unit: .weekOfYear), y: .value("Value", p.value))
+                    .foregroundStyle(LinearGradient(colors: [Theme.strength, Theme.load.opacity(0.6)], startPoint: .top, endPoint: .bottom))
+                    .opacity(selected.map { $0 == p.week ? 1 : 0.35 } ?? (highlightLast && i < points.count - 1 ? 0.55 : 1))
+                    .clipShape(.rect(cornerRadius: 4))
+            }
+            if let format, let sel = points.first(where: { $0.week == selected }) {
+                SelectionMarks(date: sel.week, value: sel.value, unit: .weekOfYear, color: Theme.strength, showPoint: false,
+                               title: "Week of " + sel.week.formatted(.dateTime.day().month()), text: format(sel.value))
+            }
         }
+        .tapToSelect(points.map(\.week), $selected, enabled: format != nil)
         .chartXAxis(showAxes ? .automatic : .hidden)
         .chartYAxis(showAxes ? .automatic : .hidden)
     }
@@ -100,10 +110,12 @@ struct ExerciseProgressView: View {
             Card {
                 CardHeader(title: repsFirst ? "Weekly reps" : "Weekly volume", symbol: "chart.bar.fill", color: Theme.strength,
                            trailing: "last 12 weeks")
-                WeekBars(points: exercise.weeklyPoints(12), highlightLast: true, showAxes: true)
+                WeekBars(points: exercise.weeklyPoints(12), highlightLast: true, showAxes: true,
+                         format: { v in repsFirst ? "\(Int(v)) reps"
+                                                  : v.formatted(.number.precision(.fractionLength(0))) + " kg volume" })
                     .frame(minHeight: 180)
                     .accessibilityLabel("Weekly \(repsFirst ? "reps" : "volume") for the last 12 weeks")
-                if !repsFirst { Caption("Volume = reps × kg\(exercise.perArm ? " per arm" : ""). Current week is brightest.") }
+                Caption((repsFirst ? "" : "Volume = reps × kg\(exercise.perArm ? " per arm" : ""). ") + "Tap a week for its total.")
             }
             Card {
                 CardHeader(title: "Personal bests", symbol: "trophy.fill", color: Theme.energy)

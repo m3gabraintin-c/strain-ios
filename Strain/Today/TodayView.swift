@@ -9,6 +9,7 @@ struct TodayView: View {
     @AppStorage(Prefs.sampleData) private var sampleData = false
     /// Strength load per day and first log day, supplied by the exercise log.
     var strength: StrengthInput = .none
+    @State private var detail: TodayDetail?
 
     private var calendar: Calendar { .autoupdatingCurrent }
     private var today: Date { calendar.startOfDay(for: .now) }
@@ -27,10 +28,10 @@ struct TodayView: View {
                 }
                 if let snapshot = health.snapshot {
                     let a = assess(snapshot)
-                    RecommendationCard(assessment: a)
+                    open(.recovery) { RecommendationCard(assessment: a, tappable: true) }
                     sickCard
-                    ComponentRings(components: a.components)
-                    LoadCard(load: a.load)
+                    open(.recovery) { ComponentRings(components: a.components, tappable: true) }
+                    open(.load) { LoadCard(load: a.load, tappable: true) }
                     metricGrid(snapshot)
                 } else {
                     if health.isLoading {
@@ -50,7 +51,23 @@ struct TodayView: View {
             }
             .navigationTitle("Today")
             .refreshable { await health.refresh(useSampleData: sampleData) }
+            .sheet(item: $detail) { d in
+                if let s = health.snapshot {
+                    switch d {
+                    case .metric(let m): MetricDetailView(metric: m, snapshot: s, sleepTarget: sleepTarget, range: 28)
+                    case .recovery: RecoveryDetailView(assessment: assess(s), sleepTarget: sleepTarget)
+                    case .load: LoadDetailView(snapshot: s, strength: strength)
+                    }
+                }
+            }
         }
+    }
+
+    /// Makes a card tappable; it opens the given detail sheet.
+    private func open<Label: View>(_ d: TodayDetail, @ViewBuilder _ label: () -> Label) -> some View {
+        Button { detail = d } label: { label() }
+            .buttonStyle(CardButtonStyle())
+            .accessibilityHint("Shows details")
     }
 
     private var sickCard: some View {
@@ -71,32 +88,34 @@ struct TodayView: View {
 
     @ViewBuilder
     private func metricGrid(_ s: HealthSnapshot) -> some View {
-        let sleep = MetricCard(snapshot: s, title: "Sleep", symbol: "moon.zzz.fill", color: Theme.sleep,
-                               keyPath: \.sleepHours, digits: 1, unit: "h", what: "sleep", polarity: .higherBetter,
-                               extra: "target \(formatted(sleepTarget, 1, "h"))")
-        let rhr = MetricCard(snapshot: s, title: "Resting HR", symbol: "heart.fill", color: Theme.heart,
-                             keyPath: \.restingHR, digits: 0, unit: "bpm", what: "resting heart rate", polarity: .lowerBetter)
-        let hrv = MetricCard(snapshot: s, title: "HRV", symbol: "waveform.path.ecg", color: Theme.hrv,
-                             keyPath: \.hrvMs, digits: 0, unit: "ms", what: "HRV", polarity: .higherBetter)
-        // Today's energy is a partial day, so it gets no above/below judgement.
-        let energy = MetricCard(snapshot: s, title: "Energy", symbol: "flame.fill", color: Theme.energy,
-                                keyPath: \.activeEnergyKcal, digits: 0, unit: "kcal", what: "active energy",
-                                polarity: .neutral, bars: true, partialToday: true)
+        let card = { (m: Metric) in
+            open(.metric(m)) {
+                // Today's energy is a partial day, so it gets no above/below judgement.
+                MetricCard(snapshot: s, metric: m, extra: m == .sleep ? "target \(formatted(sleepTarget, 1, "h"))" : nil,
+                           partialToday: m == .energy)
+            }
+        }
         if typeSize.isAccessibilitySize {
-            sleep; rhr; hrv; energy
+            card(.sleep); card(.restingHR); card(.hrv); card(.energy)
         } else {
             // Grid keeps both cards in a row the same height.
             Grid(horizontalSpacing: 16, verticalSpacing: 16) {
-                GridRow { sleep; rhr }
-                GridRow { hrv; energy }
+                GridRow { card(.sleep); card(.restingHR) }
+                GridRow { card(.hrv); card(.energy) }
             }
         }
     }
 }
 
+enum TodayDetail: Identifiable, Hashable {
+    case metric(Metric), recovery, load
+    var id: Self { self }
+}
+
 /// Hero: one big ring with the advice in the middle, then the two biggest reasons.
 struct RecommendationCard: View {
     let assessment: Assessment
+    var tappable = false
     @ScaledMetric(relativeTo: .title) private var ringSize: CGFloat = 200
 
     var body: some View {
@@ -118,6 +137,16 @@ struct RecommendationCard: View {
                 Label(note, systemImage: "info.circle")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
+            }
+            if tappable {
+                HStack(spacing: 4) {
+                    Text("See breakdown")
+                    Image(systemName: "chevron.right")
+                }
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .accessibilityHidden(true)
             }
         }
     }
@@ -166,11 +195,12 @@ struct RecommendationCard: View {
 /// Three small rings: HRV, resting HR and sleep, each scored 0–100.
 struct ComponentRings: View {
     let components: [ComponentScore]
+    var tappable = false
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         Card {
-            CardHeader(title: "Recovery", symbol: "bolt.heart.fill", color: Theme.recovery)
+            CardHeader(title: "Recovery", symbol: "bolt.heart.fill", color: Theme.recovery, showsChevron: tappable)
             let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 16)) : AnyLayout(HStackLayout(alignment: .top))
             layout {
                 ForEach(RecoveryKind.allCases, id: \.self) { kind in
@@ -200,11 +230,12 @@ struct ComponentRings: View {
 /// Load ratio as a zoned half gauge.
 struct LoadCard: View {
     let load: LoadResult
+    var tappable = false
 
     var body: some View {
         Card {
             CardHeader(title: "Training load", symbol: "flame.fill", color: Theme.load,
-                       trailing: "last 7 days vs 4 weeks")
+                       trailing: "last 7 days vs 4 weeks", showsChevron: tappable)
             if let ratio = load.ratio {
                 let state = LoadGauge.state(ratio)
                 LoadGauge(ratio: ratio)
@@ -234,17 +265,13 @@ struct LoadCard: View {
 /// Last 14 days as a sparkline with the usual range shaded; numbers small underneath.
 struct MetricCard: View {
     let snapshot: HealthSnapshot
-    let title: String
-    let symbol: String
-    let color: Color
-    let keyPath: KeyPath<DayMetrics, Double?>
-    let digits: Int
-    let unit: String
-    let what: String
-    let polarity: Polarity
+    let metric: Metric
     var extra: String? = nil
-    var bars = false
     var partialToday = false
+
+    private var keyPath: KeyPath<DayMetrics, Double?> { metric.keyPath }
+    private var color: Color { metric.color }
+    private var bars: Bool { metric.bars }
 
     private var calendar: Calendar { .autoupdatingCurrent }
 
@@ -259,10 +286,10 @@ struct MetricCard: View {
             return snapshot.days[d]?[keyPath: keyPath].map { (d, $0) }
         }
         Card {
-            CardHeader(title: title, symbol: symbol, color: color)
+            CardHeader(title: metric.shortTitle, symbol: metric.symbol, color: color, showsChevron: true)
                 .lineLimit(1)
             if !snapshot.hasAny(keyPath) {
-                NoDataHelp(what: what)
+                NoDataHelp(what: metric.what)
             } else {
                 Sparkline(points: points, color: color, bars: bars, band: bars ? nil : baseline)
                     .frame(height: 56)
@@ -271,13 +298,13 @@ struct MetricCard: View {
                     if partialToday {
                         Label("So far today", systemImage: "clock").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                     } else if let baseline {
-                        DeltaChip(direction: baseline.direction(of: value), polarity: polarity)
+                        DeltaChip(direction: baseline.direction(of: value), polarity: metric.polarity)
                     }
                 } else {
                     Label("No data today", systemImage: "minus.circle").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                 }
-                Caption([value.map { formatted($0, digits, unit) },
-                         baseline.map { "usual \(formatted($0.mean, digits, unit))" }, extra]
+                Caption([value.map(metric.format),
+                         baseline.map { "usual \(metric.format($0.mean))" }, extra]
                     .compactMap { $0 }.joined(separator: " · "))
             }
             Spacer(minLength: 0)
