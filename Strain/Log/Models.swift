@@ -81,16 +81,29 @@ final class ExerciseSet {
     }
 
     var weightText: String {
-        let kg = weightKg.formatted(.number.precision(.fractionLength(0...2)))
+        let w = WeightUnit.current.text(weightKg)
         switch exercise?.kind ?? .weighted {
-        case .bodyweight: return weightKg > 0 ? "bodyweight +\(kg) kg" : "bodyweight"
-        case .weighted: return "\(kg) kg" + (exercise?.perArm == true ? " per arm" : "")
+        case .bodyweight: return weightKg > 0 ? "bodyweight +\(w)" : "bodyweight"
+        case .weighted: return w + (exercise?.perArm == true ? " per arm" : "")
+        }
+    }
+
+    /// Deletes at once and offers Undo, which puts the same set back.
+    @MainActor func deleteWithUndo(_ context: ModelContext, _ center: UndoCenter) {
+        let (id, reps, kg, note, created, ex, session) = (id, reps, weightKg, note, createdAt, exercise, session)
+        context.delete(self)
+        try? context.save()
+        center.offer("Deleted \(ex?.name ?? "set"), \(reps) reps") {
+            // The exercise or session may have been deleted since; then there's nothing to put it back into.
+            guard ex?.modelContext != nil, session?.modelContext != nil else { return }
+            context.insert(ExerciseSet(id: id, reps: reps, weightKg: kg, note: note, createdAt: created, exercise: ex, session: session))
+            try? context.save()
         }
     }
 }
 
 enum Store {
-    static let schema = Schema([Exercise.self, TrainingSession.self, ExerciseSet.self])
+    static let schema = Schema([Exercise.self, TrainingSession.self, ExerciseSet.self, CheckIn.self])
 
     static func container(inMemory: Bool = false, url: URL? = nil) throws -> ModelContainer {
         let config = url.map { ModelConfiguration(schema: schema, url: $0) }
@@ -112,12 +125,18 @@ enum Store {
 }
 
 extension StrengthInput {
-    init(sessions: [TrainingSession], calendar: Calendar) {
+    init(sessions: [TrainingSession], checkIns: [CheckIn] = [], calendar: Calendar) {
         var byDay: [Date: Double] = [:]
         for s in sessions {
             if let load = s.load { byDay[calendar.startOfDay(for: s.date), default: 0] += load }
         }
         let first = sessions.filter { !$0.sets.isEmpty }.map(\.date).min().map(calendar.startOfDay)
-        self.init(loadByDay: byDay, firstLogDay: first)
+        var feel: [Date: Double] = [:], sleep: [Date: Double] = [:]
+        for c in checkIns {
+            guard let d = calendar.date(fromKey: c.day) else { continue }
+            feel[d] = c.feel
+            if let h = c.sleepHours { sleep[d] = h }
+        }
+        self.init(loadByDay: byDay, firstLogDay: first, feelByDay: feel, typedSleepByDay: sleep)
     }
 }

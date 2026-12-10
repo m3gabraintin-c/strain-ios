@@ -5,6 +5,7 @@ import StrainCore
 
 struct ProgressScreen: View {
     @Query(sort: \Exercise.createdAt) private var exercises: [Exercise]
+    @AppStorage(Prefs.weightUnit) private var unitRaw = WeightUnit.current.rawValue
 
     var body: some View {
         NavigationStack {
@@ -83,6 +84,7 @@ struct WeekBars: View {
 struct ExerciseProgressView: View {
     let exercise: Exercise
     @Environment(\.dynamicTypeSize) private var typeSize
+    @AppStorage(Prefs.weightUnit) private var unitRaw = WeightUnit.current.rawValue
 
     var body: some View {
         let records = exercise.records
@@ -110,12 +112,15 @@ struct ExerciseProgressView: View {
             Card {
                 CardHeader(title: repsFirst ? "Weekly reps" : "Weekly volume", symbol: "chart.bar.fill", color: Theme.strength,
                            trailing: "last 12 weeks")
-                WeekBars(points: exercise.weeklyPoints(12), highlightLast: true, showAxes: true,
-                         format: { v in repsFirst ? "\(Int(v)) reps"
-                                                  : v.formatted(.number.precision(.fractionLength(0))) + " kg volume" })
+                let unit = WeightUnit(rawValue: unitRaw) ?? .kg
+                let weeks = exercise.weeklyPoints(12).map { (week: $0.week, value: repsFirst ? $0.value : unit.value($0.value)) }
+                let format: (Double) -> String = { v in repsFirst ? "\(Int(v)) reps"
+                                                                  : v.formatted(.number.precision(.fractionLength(0))) + " \(unit.rawValue) volume" }
+                WeekBars(points: weeks, highlightLast: true, showAxes: true, format: format)
                     .frame(minHeight: 180)
                     .accessibilityLabel("Weekly \(repsFirst ? "reps" : "volume") for the last 12 weeks")
-                Caption((repsFirst ? "" : "Volume = reps × kg\(exercise.perArm ? " per arm" : ""). ") + "Tap a week for its total.")
+                Caption((repsFirst ? "" : "Volume = reps × \(unit.rawValue)\(exercise.perArm ? " per arm" : ""). ") + "Tap a week for its total.")
+                ChartTable(rows: weeks.reversed().map { ("Week of " + $0.week.formatted(.dateTime.day().month()), format($0.value)) })
             }
             Card {
                 CardHeader(title: "Personal bests", symbol: "trophy.fill", color: Theme.energy)
@@ -164,10 +169,10 @@ extension Exercise {
     }
 
     func describe(_ r: SetRecord) -> String {
-        let kg = r.weightKg.formatted(.number.precision(.fractionLength(0...2)))
+        let w = WeightUnit.current.text(r.weightKg)
         switch kind {
-        case .bodyweight: return "\(r.reps) reps" + (r.weightKg > 0 ? " +\(kg) kg" : "")
-        case .weighted: return "\(kg) kg\(perArm ? " per arm" : "") × \(r.reps)"
+        case .bodyweight: return "\(r.reps) reps" + (r.weightKg > 0 ? " +\(w)" : "")
+        case .weighted: return "\(w)\(perArm ? " per arm" : "") × \(r.reps)"
         }
     }
 }

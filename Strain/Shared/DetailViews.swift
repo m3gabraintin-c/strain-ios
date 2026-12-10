@@ -11,7 +11,7 @@ enum Metric: String, Identifiable, CaseIterable {
         switch self {
         case .sleep: "Sleep"
         case .restingHR: "Resting heart rate"
-        case .hrv: "HRV (SDNN)"
+        case .hrv: "Heart rate variability"
         case .heartRate: "Heart rate (daily average)"
         case .energy: "Active energy"
         }
@@ -65,7 +65,7 @@ enum Metric: String, Identifiable, CaseIterable {
         switch self {
         case .sleep: "sleep"
         case .restingHR: "resting heart rate"
-        case .hrv: "HRV"
+        case .hrv: "heart rate variability"
         case .heartRate: "heart rate"
         case .energy: "active energy"
         }
@@ -80,9 +80,9 @@ enum Metric: String, Identifiable, CaseIterable {
     var bars: Bool { self == .energy }
     var about: String {
         switch self {
-        case .sleep: "Asleep time only (core, deep, REM and unspecified asleep), not time in bed. Overlapping records from iPhone and Apple Watch are merged, and each night counts for the day you wake up. Sleep is 30% of recovery: hours ÷ your sleep target × 100."
+        case .sleep: "Asleep time only (core, deep, REM and unspecified asleep), not time in bed. Overlapping records from iPhone and Apple Watch are merged, and each night counts for the day you wake up. Nights with nothing in Apple Health use the hours you type in a check-in. Sleep is 30% of recovery: hours ÷ your sleep target × 100."
         case .restingHR: "Apple Watch's daily resting heart rate. Lower than your usual tends to mean better recovery. It is 30% of recovery: 50 at your 28-day average, ±25 per standard deviation, inverted."
-        case .hrv: "Heart rate variability (SDNN), the daily average of Apple Watch readings. Higher than your usual tends to mean better recovery. It is 40% of recovery: 50 at your 28-day average, ±25 per standard deviation."
+        case .hrv: "How much the time between heartbeats varies (Apple Watch measures it as SDNN), averaged each day. Higher than your usual tends to mean better recovery. It is 40% of recovery once you have 14 days of watch data: 50 at your 28-day average, ±25 per standard deviation."
         case .heartRate: "Average of all heart rate readings that day. Shown for context only; it doesn't affect the recommendation."
         case .energy: "Active energy from iPhone and Apple Watch, counted once per day without double counting. Today is a partial day. The 7-day average ÷ 28-day average is the activity load ratio."
         }
@@ -130,7 +130,7 @@ struct DetailSheet<Content: View>: View {
     }
 }
 
-private func dayText(_ d: Date) -> String { d.formatted(.dateTime.weekday(.abbreviated).day().month()) }
+func dayText(_ d: Date) -> String { d.formatted(.dateTime.weekday(.abbreviated).day().month()) }
 
 // MARK: - Metric detail
 
@@ -166,6 +166,7 @@ struct MetricDetailView: View {
                         .frame(height: 240)
                         .accessibilityLabel(metric.title)
                     Caption("Tap a day to see its value. Tap it again to clear." + (metric.bars ? "" : " Shaded band: your usual range."))
+                    ChartTable(rows: values.reversed().map { (dayText($0.0), metric.format($0.1)) })
                 }
             }
             if let base, let latest = values.last,
@@ -214,7 +215,7 @@ struct RecoveryDetailView: View {
                 band("67–100", "Strong: Do more", Theme.good)
                 band("34–66", "Fair: Keep it steady", Theme.okay)
                 band("0–33", "Low: Do less", Theme.low)
-                Caption("A load ratio above 1.3 makes the advice one level easier; above 1.5 it is always Do less. Missing parts are re-weighted.")
+                Caption("If your last 7 days were more than 30% above your usual training, the advice becomes one level easier; more than 50%, it is always Do less. Missing parts are left out and the others count more.")
             }
         }
     }
@@ -228,11 +229,11 @@ struct RecoveryDetailView: View {
                 .frame(width: 70, height: 70)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(kind.rawValue).font(.headline)
-                    Caption("Weight \(Int(kind.weight * 100))% of recovery")
+                    Caption(kind == .feel ? "From your daily check-in" : "Weight \(Int(kind.weight * 100))% of recovery")
                     if let c {
                         Text(rawLine(kind, c)).font(.subheadline)
                     } else {
-                        Text("No data today. The other parts are re-weighted.").font(.subheadline).foregroundStyle(.secondary)
+                        Text(kind == .feel ? "No check-in today." : "No data today. The other parts count more.").font(.subheadline).foregroundStyle(.secondary)
                     }
                 }
             }
@@ -241,6 +242,7 @@ struct RecoveryDetailView: View {
     }
 
     private func rawLine(_ kind: RecoveryKind, _ c: ComponentScore) -> String {
+        if kind == .feel { return "Check-in score \(Int(c.score.rounded())) of 100" }
         let (digits, unit) = kind == .sleep ? (1, "h") : kind == .hrv ? (0, "ms") : (0, "bpm")
         let today = formatted(c.value, digits, unit)
         if kind == .sleep { return "Last night \(today) · target \(formatted(sleepTarget, 1, "h"))" }
@@ -292,7 +294,7 @@ struct LoadRatioChart: View {
                 if let sel = points.first(where: { $0.0 == selected }) {
                     SelectionMarks(date: sel.0, value: sel.1, unit: .day, color: Theme.load,
                                    title: dayText(sel.0),
-                                   text: "\(sel.1.formatted(.number.precision(.fractionLength(2))))× · \(LoadGauge.state(sel.1).text)")
+                                   text: "\(loadChangeText(sel.1).capitalizedFirst) · \(LoadGauge.state(sel.1).text)")
                 }
             }
             .chartYScale(domain: 0...top)
@@ -300,9 +302,9 @@ struct LoadRatioChart: View {
             .frame(height: height)
             .accessibilityLabel("Load ratio")
             HStack(spacing: 12) {
-                legend("Balanced", Theme.good)
-                legend("Above 1.3", Theme.okay)
-                legend("Above 1.5", Theme.low)
+                legend("Usual", Theme.good)
+                legend("30%+ above", Theme.okay)
+                legend("50%+ above", Theme.low)
             }
             }
         }
@@ -340,12 +342,12 @@ struct LoadDetailView: View {
             Card {
                 CardHeader(title: "Today's ratios", symbol: "divide.circle.fill", color: Theme.load)
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), spacing: 10)], spacing: 10) {
-                    StatTile(title: "Activity ratio", value: ratioText(load.activityRatio), detail: "7-day ÷ 28-day energy")
-                    StatTile(title: "Strength ratio", value: ratioText(load.strengthRatio), detail: "7-day ÷ 28-day minutes × effort")
+                    StatTile(title: "Activity", value: ratioText(load.activityRatio), detail: "last 7 days vs your usual")
+                    StatTile(title: "Strength training", value: ratioText(load.strengthRatio), detail: "minutes × effort, last 7 days vs usual")
                 }
                 Caption(load.strengthRatio == nil
-                        ? "Strength ratio needs 14 days of log history and sessions with duration and effort."
-                        : "The higher of the two is the load ratio.")
+                        ? "Strength training counts once you have 14 days of log history and sessions with duration and effort."
+                        : "The higher of the two is your training load.")
             }
             Picker("Range", selection: $range) {
                 Text("7 days").tag(7)
@@ -359,19 +361,20 @@ struct LoadDetailView: View {
                     Caption("No load ratio yet. It needs active energy data or 14 days of strength log history.")
                 } else {
                     LoadRatioChart(points: points, height: 220)
-                    Caption("Tap a day to see its ratio.")
+                    Caption("Tap a day to see it.")
+                    ChartTable(rows: points.reversed().map { (dayText($0.0), loadChangeText($0.1).capitalizedFirst) })
                 }
             }
             Card {
                 CardHeader(title: "What the zones mean", symbol: "info.circle.fill", color: .secondary)
-                Text("Up to 1.3: your last week matches your usual training. Above 1.3: the advice becomes one level easier. Above 1.5: always Do less. Uses complete days ending yesterday.")
+                Text("Green: your last 7 days are up to 30% above your usual training. Yellow, 30–50% above: the advice becomes one level easier. Red, more than 50% above: always Do less. Uses complete days ending yesterday.")
                     .font(.subheadline)
             }
         }
     }
 
     private func ratioText(_ r: Double?) -> String {
-        r.map { $0.formatted(.number.precision(.fractionLength(2))) + "×" } ?? "Not available"
+        r.map { loadChangeText($0).capitalizedFirst } ?? "Not available"
     }
 }
 

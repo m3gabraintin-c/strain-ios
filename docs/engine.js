@@ -2,12 +2,15 @@
 // plus the Baseline and load-gauge helpers from Strain/Shared/DesignSystem.swift.
 // Keep in step with the Swift: web-tests/engine.test.js compares both on generated cases.
 // Days are local calendar days written "YYYY-MM-DD"; `days` maps such keys to DayMetrics objects:
-// { hrvMs, restingHR, sleepHours, activeEnergyKcal, strengthLoad, heartRate }, null/undefined = no data.
+// { hrvMs, restingHR, sleepHours, activeEnergyKcal, strengthLoad, heartRate, feel }, null/undefined = no data.
 
 export const BASELINE_DAYS = 28, MIN_BASELINE_DAYS = 14, MIN_LOG_HISTORY_DAYS = 14;
-export const KINDS = ["hrv", "restingHR", "sleep"];
-export const WEIGHT = { hrv: 0.4, restingHR: 0.3, sleep: 0.3 };
-export const KIND_NAME = { hrv: "HRV", restingHR: "Resting heart rate", sleep: "Sleep" };
+export const KINDS = ["hrv", "restingHR", "sleep", "feel"];
+export const WEIGHT = { hrv: 0.4, restingHR: 0.3, sleep: 0.3, feel: 0.3 };
+export const KIND_NAME = { hrv: "Heart rate variability", restingHR: "Resting heart rate", sleep: "Sleep", feel: "How you feel" };
+const lowerFirst = t => t[0].toLowerCase() + t.slice(1);
+/** Check-in answers, each 1-5, as a 0-100 score. Soreness counts against you. */
+export const feelScore = (sleepQuality, energy, soreness) => clamp(((sleepQuality - 1) + (energy - 1) + (5 - soreness)) / 12 * 100);
 export const ADVICE = { doMore: "Do more", keepSteady: "Keep it steady", doLess: "Do less", rest: "Rest today" };
 
 // ---------- days ----------
@@ -82,19 +85,29 @@ function zScored(kind, value, base, inverted) {
 function describe(c, sleepTarget) {
   if (c.kind === "sleep")
     return `You slept ${fmt(c.value, 1)} h, ${fmt(c.value / sleepTarget * 100, 0)}% of your ${fmt(sleepTarget, 1)} h target.`;
+  if (c.kind === "feel") {
+    const word = c.score >= 80 ? "great" : c.score >= 60 ? "good" : c.score >= 40 ? "okay" : c.score >= 20 ? "tired" : "rough";
+    return `Your check-in says you feel ${word} today.`;
+  }
   const unit = c.kind === "hrv" ? "ms" : "bpm";
   const m = c.baselineMean ?? 0, sd = c.baselineSD ?? 0;
-  const sdText = sd > 0 ? `, ${fmt(Math.abs(c.value - m) / sd, 1)} SD ${c.value >= m ? "above" : "below"}` : "";
-  return `${KIND_NAME[c.kind]} ${fmt(c.value, 0)} ${unit} vs your 28-day average of ${fmt(m, 0)} ${unit}${sdText}.`;
+  const now = `${KIND_NAME[c.kind]} is ${fmt(c.value, 0)} ${unit}`;
+  if (!(sd > 0)) return `${now}; your usual is ${fmt(m, 0)} ${unit}.`;
+  const z = Math.abs(c.value - m) / sd;
+  if (z < 0.5) return `${now}, close to your usual ${fmt(m, 0)} ${unit}.`;
+  const degree = z < 1 ? "a little" : z < 2 ? "clearly" : "far";
+  return `${now}, ${degree} ${c.value > m ? "higher" : "lower"} than your usual ${fmt(m, 0)} ${unit}.`;
 }
 
 function reasons(components, load, sleepTarget) {
   const candidates = components.map(c => ({ impact: WEIGHT[c.kind] * Math.abs(c.score - 50), text: describe(c, sleepTarget) }));
   const ratio = loadRatio(load);
   if (ratio !== null) {
-    const what = ratio === load.activityRatio ? "active energy" : "strength load (minutes x effort)";
+    const what = ratio === load.activityRatio ? "activity" : "strength training";
     const impact = ratio > 1.5 ? 1000 : ratio > 1.3 ? 500 : Math.abs(ratio - 1) * 50;
-    candidates.push({ impact, text: `Your 7-day ${what} is ${fmt(ratio, 2)}x your 28-day average.` });
+    const pct = (ratio - 1) * 100;
+    const amount = Math.abs(pct) < 5 ? "about the same as usual" : `${fmt(Math.abs(pct), 0)}% ${pct > 0 ? "more" : "less"} than usual`;
+    candidates.push({ impact, text: `Your ${what} over the last 7 days was ${amount}.` });
   }
   return candidates.sort((a, b) => b.impact - a.impact).slice(0, 2).map(c => c.text);
 }
@@ -112,18 +125,22 @@ export function assess({ today, days, firstLogDay = null, sick = false, sleepTar
   const baseline = [];
   for (let i = 1; i <= BASELINE_DAYS; i++) { const m = days[shiftKey(today, -i)]; if (m) baseline.push(m); }
   const usable = baseline.filter(m => componentCount(m) >= 2).length;
-  if (usable < MIN_BASELINE_DAYS) return result("buildingBaseline", { baselineDays: usable });
+  const ready = usable >= MIN_BASELINE_DAYS;
 
+  // HRV and resting heart rate wait for the baseline; sleep and the check-in are scored on their own.
   const t = days[today];
   const components = [];
-  if (has(t?.hrvMs)) { const c = zScored("hrv", t.hrvMs, baseline.map(m => m.hrvMs).filter(has), false); if (c) components.push(c); }
-  if (has(t?.restingHR)) { const c = zScored("restingHR", t.restingHR, baseline.map(m => m.restingHR).filter(has), true); if (c) components.push(c); }
+  if (ready && has(t?.hrvMs)) { const c = zScored("hrv", t.hrvMs, baseline.map(m => m.hrvMs).filter(has), false); if (c) components.push(c); }
+  if (ready && has(t?.restingHR)) { const c = zScored("restingHR", t.restingHR, baseline.map(m => m.restingHR).filter(has), true); if (c) components.push(c); }
   if (has(t?.sleepHours) && sleepTarget > 0)
     components.push({ kind: "sleep", value: t.sleepHours, baselineMean: null, baselineSD: null, score: clamp(t.sleepHours / sleepTarget * 100) });
-  const missing = KINDS.filter(k => !components.some(c => c.kind === k)).map(k => KIND_NAME[k]);
+  if (has(t?.feel)) components.push({ kind: "feel", value: t.feel, baselineMean: null, baselineSD: null, score: clamp(t.feel) });
+  const missing = ["hrv", "restingHR", "sleep"].filter(k => !components.some(c => c.kind === k)).map(k => lowerFirst(KIND_NAME[k]));
 
-  if (components.length < 2)
-    return result("notEnoughData", { components, notes: ["Missing today: " + missing.join(", ") + ". At least two are needed."] });
+  if (components.length < 2) {
+    if (!ready) return result("buildingBaseline", { baselineDays: usable });
+    return result("notEnoughData", { components, notes: ["Missing today: " + missing.join(", ") + ". Add a check-in, or wear your watch tonight."] });
+  }
 
   const totalWeight = components.reduce((a, c) => a + WEIGHT[c.kind], 0);
   const recovery = components.reduce((a, c) => a + c.score * WEIGHT[c.kind], 0) / totalWeight;
@@ -134,9 +151,11 @@ export function assess({ today, days, firstLogDay = null, sick = false, sleepTar
   if (ratio !== null) {
     if (ratio > 1.5) advice = "doLess"; else if (ratio > 1.3) advice = easier(advice);
   } else {
-    notes.push("No load data yet, so this uses recovery alone.");
+    notes.push("No training history yet, so this is based on recovery only.");
   }
-  if (missing.length) notes.push(`No ${missing.join(" or ")} today; recovery re-weighted from the rest.`);
+  if (!ready) {
+    if (usable > 0) notes.push(`Heart rate variability and resting heart rate count once there are 14 days of watch data (${usable}/14).`);
+  } else if (missing.length) notes.push(`No ${missing.join(" or ")} today, so the other measures count more.`);
   return result("recommendation", { advice, recovery, components, reasons: reasons(components, load, sleepTarget), notes });
 }
 

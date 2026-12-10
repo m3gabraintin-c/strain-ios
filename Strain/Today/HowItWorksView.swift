@@ -8,13 +8,15 @@ struct HowItWorksView: View {
                     .font(.callout.bold())
             }
             Section("Baseline") {
-                Text("Your baseline is the previous 28 days, not counting today. Strain only recommends once at least 14 of those days have at least two of HRV, resting heart rate and sleep. Until then it shows “Building your baseline (X/14 days)”.")
+                Text("Heart rate variability and resting heart rate are compared with your own usual: the previous 28 days, not counting today. They count once at least 14 of those days have at least two of heart rate variability, resting heart rate and sleep.")
+                Text("Sleep and the daily check-in don't need a baseline, so with both you get advice from day one, with or without a watch.")
             }
             Section("Recovery (0–100)") {
-                Text("HRV, 40%: 50 at your baseline average, +25 for each standard deviation above it, −25 for each below.")
+                Text("Heart rate variability, 40%: 50 at your usual, +25 for each standard deviation above it, −25 for each below.")
                 Text("Resting heart rate, 30%: the same scale, inverted. Lower than usual scores higher.")
-                Text("Sleep, 30%: last night's asleep hours ÷ your sleep target × 100. Only asleep stages count, not time in bed or awake. Sleep counts for the day you wake up.")
-                Text("Each part is limited to 0–100. If one is missing, the others are re-weighted. With fewer than two, there's no score. If your baseline doesn't vary at all, that part scores 50.")
+                Text("Sleep, 30%: last night's asleep hours ÷ your sleep target × 100. Only asleep stages count, not time in bed or awake. Sleep counts for the day you wake up. Nights with no sleep in Apple Health use the hours you type in a check-in.")
+                Text("How you feel, 30%: your check-in answers (sleep quality, energy, soreness, each 1–5) as 0–100. Soreness counts against you.")
+                Text("Each part is limited to 0–100. If one is missing, the others count more. With fewer than two, there's no score. If your baseline doesn't vary at all, that part scores 50.")
             }
             Section("Load") {
                 Text("Uses complete days ending yesterday.")
@@ -24,7 +26,7 @@ struct HowItWorksView: View {
             }
             Section("Result") {
                 Text("Recovery 67 or more: Do more.\nRecovery 34 up to 67: Keep it steady.\nRecovery below 34: Do less.")
-                Text("Load ratio above 1.3: one level easier. Above 1.5: always Do less.")
+                Text("Last 7 days more than 30% above your usual training (load ratio above 1.3): one level easier. More than 50% above: always Do less.")
                 Text("“I'm sick, sore or injured” overrides everything: Rest today.")
             }
             Section("Privacy") {

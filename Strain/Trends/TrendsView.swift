@@ -23,7 +23,7 @@ struct TrendsView: View {
                 }
                 .pickerStyle(.segmented)
 
-                if let s = health.snapshot {
+                if let s = snapshot {
                     let dates = rangeDays
                     ForEach([Metric.sleep, .restingHR, .hrv, .heartRate, .energy]) { m in
                         chart(m, dates.compactMap { d in s.days[d]?[keyPath: m.keyPath].map { (d, $0) } })
@@ -37,7 +37,7 @@ struct TrendsView: View {
             .navigationTitle("Trends")
             .refreshable { await health.refresh(useSampleData: sampleData) }
             .sheet(item: $detail) { d in
-                if let s = health.snapshot {
+                if let s = snapshot {
                     switch d {
                     case .metric(let m): MetricDetailView(metric: m, snapshot: s, sleepTarget: sleepTarget, range: range)
                     case .load: LoadDetailView(snapshot: s, strength: strength, range: range)
@@ -46,6 +46,12 @@ struct TrendsView: View {
                 }
             }
         }
+    }
+
+    /// Apple Health plus typed sleep from check-ins.
+    private var snapshot: HealthSnapshot? {
+        guard let s = health.snapshot ?? (health.isLoading ? nil : .empty) else { return nil }
+        return strength.applied(to: s)
     }
 
     private var rangeDays: [Date] {

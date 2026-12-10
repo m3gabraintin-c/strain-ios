@@ -1,5 +1,6 @@
 import Foundation
 import SwiftData
+import StrainCore
 import Testing
 @testable import Strain
 
@@ -118,5 +119,54 @@ struct LogStoreTests {
         let input = StrengthInput(sessions: [session, incomplete], calendar: cal)
         #expect(input.loadByDay[cal.startOfDay(for: session.date)] == 280)
         #expect(input.firstLogDay == cal.startOfDay(for: session.date))
+    }
+
+    /// Phones that already have a log open it after the update, which adds the CheckIn model.
+    @Test func storeFromBeforeCheckInsStillOpens() throws {
+        let url = URL.temporaryDirectory.appending(path: "strain-old-\(UUID()).store")
+        let old = Schema([Exercise.self, TrainingSession.self, ExerciseSet.self])
+        var container: ModelContainer? = try ModelContainer(for: old, configurations: ModelConfiguration(schema: old, url: url))
+        _ = populate(container!.mainContext)
+        container = nil
+
+        container = try Store.container(url: url)
+        let ctx = container!.mainContext
+        #expect(try ctx.fetchCount(FetchDescriptor<ExerciseSet>()) == 2)
+        ctx.insert(CheckIn(day: "2026-03-01", sleepQuality: 4, energy: 4, soreness: 2))
+        try ctx.save()
+        #expect(try ctx.fetchCount(FetchDescriptor<CheckIn>()) == 1)
+    }
+
+    @Test func checkInsRoundTripThroughBackup() throws {
+        let source = try Store.container(inMemory: true)
+        source.mainContext.insert(CheckIn(day: "2026-03-01", sleepQuality: 5, energy: 4, soreness: 1, sleepHours: 7.5))
+        try source.mainContext.save()
+        let data = try Backup.make(from: source.mainContext, sleepTargetHours: 8).encoded()
+        let target = try Store.container(inMemory: true)
+        #expect(try Backup.decode(data).restore(into: target.mainContext) == 1)
+        #expect(try Backup.decode(data).restore(into: target.mainContext) == 0)
+        let c = try #require(try target.mainContext.fetch(FetchDescriptor<CheckIn>()).first)
+        #expect(c.sleepHours == 7.5 && c.feel > 90)
+
+        var bad = try Backup.decode(data)
+        bad.checkIns = [.init(day: "2026-03-01", sleepQuality: 9, energy: 1, soreness: 1, sleepHours: nil)]
+        #expect(throws: Backup.RestoreError.self) { try Backup.decode(bad.encoded()) }
+    }
+
+    @Test func checkInsFeedTheEngineAndTypedSleepOnlyFillsGaps() throws {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "UTC")!
+        let day = try #require(cal.date(fromKey: "2026-03-01"))
+        let input = StrengthInput(sessions: [], checkIns: [CheckIn(day: "2026-03-01", sleepQuality: 5, energy: 5, soreness: 1, sleepHours: 6)],
+                                  calendar: cal)
+        #expect(input.applied(to: [:])[day]?.sleepHours == 6)
+        #expect(input.applied(to: [day: DayMetrics(day: day, sleepHours: 8)])[day]?.sleepHours == 8)
+        #expect(input.applied(to: [:])[day]?.feel == 100)
+    }
+
+    @Test func weightUnitsConvertBothWays() {
+        #expect(WeightUnit.lb.text(20) == "44.1 lb")
+        #expect(abs(WeightUnit.lb.kg(WeightUnit.lb.value(12.5)) - 12.5) < 1e-9)
+        #expect(WeightUnit.kg.text(12.5) == "12.5 kg")
     }
 }

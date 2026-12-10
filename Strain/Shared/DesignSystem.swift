@@ -36,6 +36,7 @@ extension RecoveryKind {
         case .hrv: Theme.hrv
         case .restingHR: Theme.heart
         case .sleep: Theme.sleep
+        case .feel: Theme.recovery
         }
     }
     var symbol: String {
@@ -43,6 +44,7 @@ extension RecoveryKind {
         case .hrv: "waveform.path.ecg"
         case .restingHR: "heart.fill"
         case .sleep: "moon.zzz.fill"
+        case .feel: "face.smiling"
         }
     }
     var shortName: String {
@@ -50,6 +52,7 @@ extension RecoveryKind {
         case .hrv: "HRV"
         case .restingHR: "Resting HR"
         case .sleep: "Sleep"
+        case .feel: "Feel"
         }
     }
 }

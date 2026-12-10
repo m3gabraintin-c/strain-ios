@@ -75,3 +75,12 @@ test("rejects files that aren't Health exports", async () => {
   await assert.rejects(importHealthExport(new Blob(["<a/>"]), { name: "x.xml", now }), /Apple Health export/);
   await assert.rejects(importHealthExport(new Blob(["not a zip"]), { name: "x.zip", now }), /isn't a zip/);
 });
+
+test("CSV of daily numbers", async () => {
+  const { parseHealthCSV } = await import("../docs/health.js");
+  assert.deepEqual(parseHealthCSV("﻿Date;HRV_ms;sleep_hours\r\n2026-12-09;61;7.4\n2026-12-10;;6\n"),
+    { "2026-12-09": { hrvMs: 61, sleepHours: 7.4 }, "2026-12-10": { sleepHours: 6 } });
+  assert.throws(() => parseHealthCSV("day,sleep\n2026-12-09,7"), /first line/);
+  assert.throws(() => parseHealthCSV("date,sleep_hours\n9/12/2026,7"), /line 2/);
+  assert.throws(() => parseHealthCSV("date,resting_hr\n2026-12-09,900"), /between/);
+});

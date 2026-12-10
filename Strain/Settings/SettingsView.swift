@@ -6,6 +6,7 @@ struct SettingsView: View {
     @Environment(\.modelContext) private var context
     @AppStorage(Prefs.sleepTarget) private var sleepTarget = 8.5
     @AppStorage(Prefs.sampleData) private var sampleData = false
+    @AppStorage(Prefs.weightUnit) private var unit = WeightUnit.current.rawValue
 
     @State private var exportDoc: ExportFile?
     @State private var exportType = UTType.json
@@ -23,6 +24,11 @@ struct SettingsView: View {
                             IconChip(symbol: "moon.zzz.fill", color: Theme.sleep)
                             LabeledContent("Sleep target", value: formatted(sleepTarget, 2, "h"))
                         }
+                    }
+                }
+                Section("Units") {
+                    Picker("Weights", selection: $unit) {
+                        ForEach(WeightUnit.allCases) { Text($0.label).tag($0.rawValue) }
                     }
                 }
                 Section("Exercises") {

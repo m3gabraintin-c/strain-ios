@@ -14,6 +14,10 @@ struct Backup: Codable, Equatable {
     struct SessionDTO: Codable, Equatable {
         var id: UUID, date: Date, durationMinutes: Double?, effort: Int?, sets: [SetDTO]
     }
+    /// `day` is "YYYY-MM-DD". Optional in the file: older backups have no check-ins.
+    struct CheckInDTO: Codable, Equatable {
+        var day: String, sleepQuality: Int, energy: Int, soreness: Int, sleepHours: Double?
+    }
 
     var format = "strain-backup"
     var version = 1
@@ -21,10 +25,12 @@ struct Backup: Codable, Equatable {
     var sleepTargetHours: Double
     var exercises: [ExerciseDTO]
     var sessions: [SessionDTO]
+    var checkIns: [CheckInDTO]? = nil
 
     static func make(from context: ModelContext, sleepTargetHours: Double, now: Date = .now) throws -> Backup {
         let exercises = try context.fetch(FetchDescriptor<Exercise>(sortBy: [SortDescriptor(\.createdAt)]))
         let sessions = try context.fetch(FetchDescriptor<TrainingSession>(sortBy: [SortDescriptor(\.date)]))
+        let checkIns = try context.fetch(FetchDescriptor<CheckIn>(sortBy: [SortDescriptor(\.day)]))
         return Backup(
             exportedAt: now,
             sleepTargetHours: sleepTargetHours,
@@ -39,6 +45,9 @@ struct Backup: Codable, Equatable {
                                return SetDTO(id: set.id, exerciseID: ex.id, reps: set.reps, weightKg: set.weightKg,
                                              note: set.note, createdAt: set.createdAt)
                            })
+            },
+            checkIns: checkIns.map {
+                CheckInDTO(day: $0.day, sleepQuality: $0.sleepQuality, energy: $0.energy, soreness: $0.soreness, sleepHours: $0.sleepHours)
             })
     }
 
@@ -59,6 +68,10 @@ struct Backup: Codable, Equatable {
         for set in backup.sessions.flatMap(\.sets) where !exerciseIDs.contains(set.exerciseID) || set.reps < 0 {
             throw RestoreError.invalid
         }
+        for c in backup.checkIns ?? [] where ![c.sleepQuality, c.energy, c.soreness].allSatisfy((1...5).contains)
+            || Calendar(identifier: .gregorian).date(fromKey: c.day) == nil {
+            throw RestoreError.invalid
+        }
         return backup
     }
 
@@ -66,7 +79,7 @@ struct Backup: Codable, Equatable {
         case unsupported, invalid
         var errorDescription: String? {
             self == .unsupported ? "This isn't a Strain backup, or it's from a newer version."
-                                 : "The backup file is damaged: a set refers to a missing exercise."
+                                 : "The backup file is damaged: a set refers to a missing exercise, or a check-in is out of range."
         }
     }
 
@@ -126,6 +139,18 @@ struct Backup: Codable, Equatable {
                 set.exercise = remap[d.exerciseID]
                 set.session = session
             }
+        }
+        var checkIns = Dictionary(try context.fetch(FetchDescriptor<CheckIn>()).map { ($0.day, $0) }, uniquingKeysWith: { a, _ in a })
+        for c in self.checkIns ?? [] {
+            let target = checkIns[c.day] ?? {
+                let new = CheckIn(day: c.day)
+                context.insert(new); checkIns[c.day] = new; added += 1
+                return new
+            }()
+            target.sleepQuality = c.sleepQuality
+            target.energy = c.energy
+            target.soreness = c.soreness
+            target.sleepHours = c.sleepHours
         }
         try context.save()
         return added

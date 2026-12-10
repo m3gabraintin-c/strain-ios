@@ -17,6 +17,8 @@ struct HealthSnapshot {
     var loadedAt: Date
     var isSample: Bool
 
+    static let empty = HealthSnapshot(days: [:], workouts: [], loadedAt: .now, isSample: false)
+
     func hasAny(_ kp: KeyPath<DayMetrics, Double?>) -> Bool {
         days.values.contains { $0[keyPath: kp] != nil }
     }

@@ -5,6 +5,17 @@ enum Prefs {
     static let sleepTarget = "sleepTargetHours"
     static let sickDay = "sickDay"
     static let sampleData = "debugSampleData"
+    static let weightUnit = "weightUnit"
+    static let hasWatch = "hasAppleWatch"
+    static let didWelcome = "didWelcome"
+}
+
+extension String { var capitalizedFirst: String { prefix(1).uppercased() + dropFirst() } }
+
+/// "42% more than usual" for a load ratio of 1.42.
+func loadChangeText(_ ratio: Double) -> String {
+    let pct = (ratio - 1) * 100
+    return abs(pct) < 5 ? "about the same as usual" : "\(Int(abs(pct).rounded()))% \(pct > 0 ? "more" : "less") than usual"
 }
 
 extension Calendar {

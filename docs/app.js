@@ -1,7 +1,7 @@
 // Strain web: the iPhone app's five screens in a browser. The maths is engine.js (a tested port of
 // StrainCore); the log is stored in the app's own backup format so a web export restores in the app.
 import * as E from "./engine.js";
-import { importHealthExport, HISTORY_DAYS } from "./health.js";
+import { importHealthExport, parseHealthCSV, HISTORY_DAYS } from "./health.js";
 
 const REF = 978307200;                       // Swift's reference date (2001-01-01) in Unix seconds
 const nowRef = () => Date.now() / 1000 - REF;
@@ -31,6 +31,10 @@ function load() {
   health = read(K.health, { imported: null, manual: {} });
   health.manual ??= {};
   prefs = read(K.prefs, { sickDay: "" });
+  db.checkIns ??= [];                            // [{ day, sleepQuality, energy, soreness }], ratings 1–5 (CheckIn.swift)
+  prefs.unit ??= /^en-(US|LR|MM)$/.test(navigator.language) ? "lb" : "kg";
+  // People who already use Strain skip the welcome.
+  prefs.welcomed ??= db.sessions.length > 0 || !!health.imported || Object.keys(health.manual).length > 0;
 }
 load();
 function save() {
@@ -80,8 +84,10 @@ function allDays() {
   const days = healthDays();
   const { loadByDay } = strengthInput();
   for (const [d, l] of Object.entries(loadByDay)) (days[d] ??= {}).strengthLoad = l;
+  for (const c of db.checkIns) (days[c.day] ??= {}).feel = E.feelScore(c.sleepQuality, c.energy, c.soreness);
   return days;
 }
+const checkInFor = day => db.checkIns.find(c => c.day === day);
 const assessNow = () => E.assess({ today: today(), days: allDays(), firstLogDay: strengthInput().firstLogDay, sick: isSick(), sleepTarget: sleepTarget() });
 const hasAny = field => Object.values(healthDays()).some(d => d[field] != null);
 const workouts = () => health.imported?.workouts ?? [];
@@ -90,7 +96,15 @@ const workouts = () => health.imported?.workouts ?? [];
 
 const num = (v, d) => v.toLocaleString(undefined, { minimumFractionDigits: d, maximumFractionDigits: d });
 const formatted = (v, d, unit) => (v == null || !isFinite(v) ? "—" : `${num(v, d)} ${unit}`);
-const kgText = n => (Math.round(n * 100) / 100).toLocaleString();
+const LB = 2.2046226218;                                   // WeightUnit in Units.swift; stored values stay in kg
+const unit = () => prefs.unit === "lb" ? "lb" : "kg";
+const toUnit = kg => unit() === "lb" ? kg * LB : kg;
+const fromUnit = v => unit() === "lb" ? v / LB : v;
+const unitStep = () => unit() === "lb" ? 2.5 : 0.5;
+const kgText = n => `${(Math.round(toUnit(n) * (unit() === "lb" ? 10 : 100)) / (unit() === "lb" ? 10 : 100)).toLocaleString()} ${unit()}`;
+/** "42% more than usual" for a load ratio of 1.42 (loadChangeText in Shared.swift). */
+const changeText = r => { const p = (r - 1) * 100; return Math.abs(p) < 5 ? "about the same as usual" : `${Math.round(Math.abs(p))}% ${p > 0 ? "more" : "less"} than usual`; };
+const cap = t => t[0].toUpperCase() + t.slice(1);
 const dayText = k => E.keyToDate(k).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" });
 const longDate = ms => new Date(ms).toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long", year: "numeric" });
 const shortDate = ms => new Date(ms).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
@@ -99,13 +113,13 @@ const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 const durationText = min => { const hr = Math.floor(min / 60), m = Math.round(min % 60); return hr ? `${hr} hr ${m} min` : `${m} min`; };
 function weightText(set) {
   const ex = exById(set.exerciseID);
-  if (ex?.kind === "bodyweight") return set.weightKg > 0 ? `bodyweight +${kgText(set.weightKg)} kg` : "bodyweight";
-  return `${kgText(set.weightKg)} kg` + (ex?.perArm ? " per arm" : "");
+  if (ex?.kind === "bodyweight") return set.weightKg > 0 ? `bodyweight +${kgText(set.weightKg)}` : "bodyweight";
+  return kgText(set.weightKg) + (ex?.perArm ? " per arm" : "");
 }
 /** Exercise.describe in ProgressScreen.swift */
 function describeRecord(ex, r) {
-  return ex.kind === "bodyweight" ? `${r.reps} reps` + (r.weightKg > 0 ? ` +${kgText(r.weightKg)} kg` : "")
-                                  : `${kgText(r.weightKg)} kg${ex.perArm ? " per arm" : ""} × ${r.reps}`;
+  return ex.kind === "bodyweight" ? `${r.reps} reps` + (r.weightKg > 0 ? ` +${kgText(r.weightKg)}` : "")
+                                  : `${kgText(r.weightKg)}${ex.perArm ? " per arm" : ""} × ${r.reps}`;
 }
 const firstWeekday = (() => {
   try { const l = new Intl.Locale(navigator.language); return (l.getWeekInfo?.() ?? l.weekInfo)?.firstDay ?? 1; } catch { return 1; }
@@ -115,17 +129,18 @@ const firstWeekday = (() => {
 
 const METRICS = {
   sleep: { field: "sleepHours", title: "Sleep", short: "Sleep", unit: "h", digits: 1, color: "sleep", polarity: 1, glyph: "☾", what: "sleep",
-    about: "Asleep time only (core, deep, REM and unspecified asleep), not time in bed. Overlapping records from iPhone and Apple Watch are merged, and each night counts for the day you wake up. Sleep is 30% of recovery: hours ÷ your sleep target × 100." },
+    about: "Asleep time only (core, deep, REM and unspecified asleep), not time in bed. Overlapping records from iPhone and Apple Watch are merged, and each night counts for the day you wake up. Nights you type in the check-in use your number. Sleep is 30% of recovery: hours ÷ your sleep target × 100." },
   restingHR: { field: "restingHR", title: "Resting heart rate", short: "Resting HR", unit: "bpm", digits: 0, color: "heart", polarity: -1, glyph: "♥", what: "resting heart rate",
     about: "Apple Watch's daily resting heart rate. Lower than your usual tends to mean better recovery. It is 30% of recovery: 50 at your 28-day average, ±25 per standard deviation, inverted." },
-  hrv: { field: "hrvMs", title: "HRV (SDNN)", short: "HRV", unit: "ms", digits: 0, color: "hrv", polarity: 1, glyph: "∿", what: "HRV",
-    about: "Heart rate variability (SDNN), the daily average of Apple Watch readings. Higher than your usual tends to mean better recovery. It is 40% of recovery: 50 at your 28-day average, ±25 per standard deviation." },
+  hrv: { field: "hrvMs", title: "Heart rate variability", short: "HRV", unit: "ms", digits: 0, color: "hrv", polarity: 1, glyph: "∿", what: "heart rate variability",
+    about: "How much the time between heartbeats varies (Apple Watch measures it as SDNN), averaged each day. Higher than your usual tends to mean better recovery. It is 40% of recovery once you have 14 days of watch data: 50 at your 28-day average, ±25 per standard deviation." },
   heartRate: { field: "heartRate", title: "Heart rate (daily average)", short: "Heart rate", unit: "bpm", digits: 0, color: "heart", polarity: 0, glyph: "♡", what: "heart rate",
     about: "Average of all heart rate readings that day. Shown for context only; it doesn't affect the recommendation." },
   energy: { field: "activeEnergyKcal", title: "Active energy", short: "Energy", unit: "kcal", digits: 0, color: "energy", polarity: 0, glyph: "🔥", what: "active energy", bars: true,
     about: "Active energy from iPhone and Apple Watch. The Health export lists both, so each day keeps its larger source instead of adding them. Today is a partial day. The 7-day average ÷ 28-day average is the activity load ratio." },
 };
-const KIND_STYLE = { hrv: { color: "hrv", glyph: "∿", short: "HRV" }, restingHR: { color: "heart", glyph: "♥", short: "Resting HR" }, sleep: { color: "sleep", glyph: "☾", short: "Sleep" } };
+const KIND_STYLE = { hrv: { color: "hrv", glyph: "∿", short: "HRV" }, restingHR: { color: "heart", glyph: "♥", short: "Resting HR" }, sleep: { color: "sleep", glyph: "☾", short: "Sleep" },
+                     feel: { color: "recovery", glyph: "☺", short: "Feel" } };
 const ADVICE_STYLE = { doMore: { tone: "good", glyph: "↑" }, keepSteady: { tone: "okay", glyph: "=" }, doLess: { tone: "low", glyph: "↓" }, rest: { tone: "rest", glyph: "☾" } };
 const mf = (m, v) => formatted(v, m.digits, m.unit);
 
@@ -172,9 +187,20 @@ function stepper(id, value, step, min, max, label) {
     h("button", { type: "button", "aria-label": `Decrease ${label}`, onclick: () => nudge(-step) }, "−"), input,
     h("button", { type: "button", "aria-label": `Increase ${label}`, onclick: () => nudge(step) }, "+"));
 }
-function toast(text, ms = 2600) {
-  const t = $("toast"); t.textContent = text; t.classList.add("show");
+function toast(text, ms = 2600, undo = null) {
+  const t = $("toast");
+  t.replaceChildren(...[h("span", null, text), undo && h("button", { type: "button", class: "link strong", onclick: () => { t.classList.remove("show"); undo(); } }, "Undo")].filter(Boolean));
+  t.classList.add("show"); t.classList.toggle("has-undo", !!undo);
   clearTimeout(toast.timer); toast.timer = setTimeout(() => t.classList.remove("show"), ms);
+}
+/** Deletes at once and offers Undo for 8 seconds (UndoCenter in Undo.swift). */
+function undoable(text, undo) { toast(text, 8000, () => { undo(); changed(); toast("Restored."); }); }
+/** "Show as table" under a chart, for screen readers and exact numbers. rows: [[label, value]] */
+function chartTable(rows, head = ["Day", "Value"]) {
+  if (!rows.length) return null;
+  return h("details", { class: "table" }, h("summary", null, "Show as table"),
+    h("table", null, h("thead", null, h("tr", null, head.map(x => h("th", { scope: "col" }, x)))),
+      h("tbody", null, rows.map(([a, b]) => h("tr", null, h("th", { scope: "row" }, a), h("td", null, b))))));
 }
 
 /** Progress ring; `progress` null draws an empty dashed ring. */
@@ -185,7 +211,8 @@ function ring(progress, color, size, stroke, inner) {
                   "stroke-dasharray": progress == null ? "3 5" : null }),
     progress != null && s("circle", { cx: 50, cy: 50, r, fill: "none", stroke: cssColor(color), "stroke-width": stroke, "stroke-linecap": "round",
                                       "stroke-dasharray": `${c * Math.min(1, Math.max(0, progress))} ${c}`, transform: "rotate(-90 50 50)" }));
-  return h("div", { class: "ring", style: `width:${size}px;height:${size}px` }, svg, h("div", { class: "inner" }, inner));
+  const side = `min(${(size / 17).toFixed(2)}rem, 82vw)`;   // grows with text size, never wider than the screen
+  return h("div", { class: "ring", style: `width:${side};height:${side}` }, svg, h("div", { class: "inner" }, inner));
 }
 
 /**
@@ -323,7 +350,8 @@ function recommendationCard(a, onopen) {
   const kids = [
     h("div", { style: "display:flex;justify-content:center", role: "img", "aria-label": label },
       ring(r, color, 210, 9, [h("span", { class: "glyph", style: `color:${cssColor(color)}` }, glyph), h("span", { class: "big" }, title), detail && caption(detail)])),
-    a.status === "buildingBaseline" && caption("Strain needs 14 of the previous 28 days with at least two of sleep, resting heart rate and HRV before it recommends anything. Import your Apple Health data, or fill in past days with the check-in, to get there sooner."),
+    a.status === "buildingBaseline" && caption(`To get advice today, do the check-in and add last night's sleep. With an Apple Watch, heart measures join after 14 days (${a.baselineDays} so far): import your Apple Health data to get there at once.`),
+    a.status === "notEnoughData" && caption("Do today's check-in and add last night's sleep, and you'll get advice."),
     a.reasons.map(t => h("p", { class: "reason" }, h("span", { class: "mark", "aria-hidden": "true" }, "↳"), t)),
     a.notes.map(t => h("p", { class: "note" }, h("span", { "aria-hidden": "true" }, "ⓘ"), t)),
     onopen && h("span", { class: "see", "aria-hidden": "true" }, "See breakdown ›"),
@@ -338,8 +366,8 @@ function componentRings(components, onopen) {
     h("div", { class: "rings" }, E.KINDS.map(k => {
       const c = components.find(x => x.kind === k), st = KIND_STYLE[k];
       return h("div", null,
-        ring(c ? c.score / 100 : null, st.color, 72, 10, h("span", { style: `color:${cssColor(st.color)};font-size:20px` }, st.glyph)),
-        h("b", { style: "font-size:13px" }, st.short), caption(c ? word(c.score) : "No data"));
+        ring(c ? c.score / 100 : null, st.color, 60, 10, h("span", { style: `color:${cssColor(st.color)};font-size:1.15rem` }, st.glyph)),
+        h("b", { style: "font-size:.8rem" }, st.short), caption(c ? word(c.score) : "No data"));
     })));
 }
 
@@ -350,7 +378,7 @@ function loadCard(load, onopen) {
   if (ratio != null) {
     const st = E.loadState(ratio);
     kids.push(gauge(ratio), h("p", { style: `text-align:center;font-weight:700;color:${cssColor(st.tone)}` }, st.text),
-              h("p", { class: "caption", style: "text-align:center" }, `${num(ratio, 2)}× usual · from ${source}`));
+              h("p", { class: "caption", style: "text-align:center" }, `Last 7 days: ${changeText(ratio)} · from ${source}`));
   } else {
     kids.push(h("p", { style: "font-weight:700" }, "No load data yet"), caption("Needs active energy data or 14 days of strength log history."));
   }
@@ -358,7 +386,7 @@ function loadCard(load, onopen) {
 }
 
 function noDataHelp(what) {
-  return h("div", null, h("b", { style: "font-size:15px" }, "No data found"),
+  return h("div", null, h("b", { style: "font-size:.9rem" }, "No data found"),
     caption(`No ${what} in the last ${HISTORY_DAYS} days. Import your Apple Health export in Settings, or type it in the check-in on Today.`));
 }
 
@@ -400,34 +428,42 @@ function nagBanner() {
 
 function renderToday() {
   const a = assessNow(), days = allDays(), t = today();
-  const hd = healthDays(), todayValues = hd[t] ?? {};
+  const hd = healthDays();
   const sick = h("input", { type: "checkbox", class: "switch", checked: isSick(), id: "sick",
     onchange: e => { prefs.sickDay = e.target.checked ? today() : ""; changed(false); } });
   return [
     nagBanner(),
     !Object.keys(hd).length && h("section", { class: "card" },
       h("h2", null, "Add your health numbers"),
-      h("p", null, "The recommendation uses sleep, resting heart rate and HRV. A browser can't read Apple Health directly, so import the file the Health app exports, or type the numbers in."),
+      h("p", null, "Advice uses last night's sleep and a quick daily check-in, plus heart rate variability and resting heart rate if you wear an Apple Watch. A browser can't read Apple Health directly, so import the file the Health app exports, or do a check-in."),
       h("div", { class: "row" },
         h("button", { class: "btn primary", type: "button", onclick: () => openSheet("Import from Apple Health", importSheet) }, "Import from Apple Health"),
-        h("button", { class: "btn", type: "button", onclick: () => openSheet("Check-in", () => checkinSheet(t)) }, "Type them in"))),
+        h("button", { class: "btn", type: "button", onclick: () => openSheet("Check-in", () => checkinSheet(t)) }, "Do a check-in"))),
     recommendationCard(a, () => openSheet("Recovery", recoveryDetail)),
+    checkInCard(t),
     card(h("label", { class: "check", for: "sick" }, h("span", null, "✚ I'm sick, sore or injured"), sick), caption("Turns back off tomorrow.")),
     componentRings(a.components, () => openSheet("Recovery", recoveryDetail)),
     loadCard(a.load, () => openSheet("Training load", () => loadDetail(28))),
     h("div", { class: "grid2" }, ["sleep", "restingHR", "hrv", "energy"].map(k => metricCard(METRICS[k], days))),
-    tapCard(() => openSheet("Check-in", () => checkinSheet(t)), "Check-in: type or correct a day's numbers",
-      header("Check-in", { color: "recovery", glyph: "✎", chevron: true }),
-      caption(["sleepHours", "restingHR", "hrvMs"].some(f => todayValues[f] != null)
-        ? "Type or correct a day's numbers. Typed numbers replace imported ones for that day."
-        : "No sleep, resting heart rate or HRV for today yet. Tap to type them from the Health app.")),
     tapCard(() => openSheet("How this works", howItWorks), "How this works", header("How this works", { glyph: "?", chevron: true })),
   ];
+}
+
+const WORDS = { sleepQuality: ["Terrible", "Poor", "OK", "Good", "Great"], energy: ["Very low", "Low", "Normal", "High", "Very high"],
+                soreness: ["None", "Mild", "Moderate", "Sore", "Very sore"] };
+function checkInCard(t) {
+  const c = checkInFor(t), sleep = healthDays()[t]?.sleepHours;
+  const text = c ? [`Sleep ${WORDS.sleepQuality[c.sleepQuality - 1].toLowerCase()}`, `energy ${WORDS.energy[c.energy - 1].toLowerCase()}`,
+                    `soreness ${WORDS.soreness[c.soreness - 1].toLowerCase()}`, sleep != null && `slept ${num(sleep, 1)} h`].filter(Boolean).join(" · ")
+                 : "Check in now: three quick questions. With last night's sleep, that's enough for today's advice, even without a watch.";
+  return tapCard(() => openSheet("Check-in", () => checkinSheet(t)), `How do you feel? ${c ? text : "Not checked in today"}. Opens the check-in`,
+    header("How do you feel?", { color: "recovery", glyph: "☺", chevron: true }), c ? caption(text) : h("p", null, text));
 }
 
 function recoveryDetail() {
   const a = assessNow();
   const rawLine = (k, c) => {
+    if (k === "feel") return `Check-in score ${Math.round(c.score)} of 100`;
     const [d, u] = k === "sleep" ? [1, "h"] : k === "hrv" ? [0, "ms"] : [0, "bpm"];
     if (k === "sleep") return `Last night ${formatted(c.value, d, u)} · target ${formatted(sleepTarget(), 1, "h")}`;
     if (c.baselineMean == null) return `Today ${formatted(c.value, d, u)}`;
@@ -441,12 +477,12 @@ function recoveryDetail() {
       const c = a.components.find(x => x.kind === k), st = KIND_STYLE[k];
       return card(h("div", { class: "row", style: "gap:16px;flex-wrap:nowrap" },
         ring(c ? c.score / 100 : null, st.color, 70, 10, h("b", null, c ? String(Math.round(c.score)) : "—")),
-        h("div", { class: "stack", style: "gap:4px" }, h("h3", null, E.KIND_NAME[k]), caption(`Weight ${E.WEIGHT[k] * 100}% of recovery`),
-          c ? h("p", null, rawLine(k, c)) : h("p", { class: "hint" }, "No data today. The other parts are re-weighted."))));
+        h("div", { class: "stack", style: "gap:4px" }, h("h3", null, E.KIND_NAME[k]), caption(k === "feel" ? "From your daily check-in" : `Weight ${E.WEIGHT[k] * 100}% of recovery`),
+          c ? h("p", null, rawLine(k, c)) : h("p", { class: "hint" }, k === "feel" ? "No check-in today." : "No data today. The other parts count more."))));
     }),
     card(header("How the score turns into advice", { glyph: "ⓘ" }),
       band("67–100", "Strong: Do more", "good"), band("34–66", "Fair: Keep it steady", "okay"), band("0–33", "Low: Do less", "low"),
-      caption("A load ratio above 1.3 makes the advice one level easier; above 1.5 it is always Do less. Missing parts are re-weighted.")),
+      caption("If your last 7 days were more than 30% above your usual training, the advice becomes one level easier; more than 50%, it is always Do less. Missing parts are left out and the others count more.")),
   ];
 }
 
@@ -454,23 +490,24 @@ function loadChart(keys, height) {
   const days = allDays(), first = strengthInput().firstLogDay;
   const values = Object.fromEntries(keys.map(k => [k, E.loadRatio(E.loadResult(k, days, first))]).filter(([, v]) => v != null));
   if (!Object.keys(values).length) return caption("No load ratio yet. It needs active energy data or 14 days of strength log history.");
-  return [chart({ keys, values, color: "load", zones: true, axes: true, height, label: "Load ratio", format: v => `${num(v, 2)}× · ${E.loadState(v).text}` }),
-          h("div", { class: "legend" }, [["Balanced", "good"], ["Above 1.3", "okay"], ["Above 1.5", "low"]].map(([t, c]) => h("span", null, h("i", { style: `--c:var(--${c})` }), t)))];
+  return [chart({ keys, values, color: "load", zones: true, axes: true, height, label: "Training load", format: v => `${cap(changeText(v))} · ${E.loadState(v).text}` }),
+          h("div", { class: "legend" }, [["Usual", "good"], ["30%+ above", "okay"], ["50%+ above", "low"]].map(([t, c]) => h("span", null, h("i", { style: `--c:var(--${c})` }), t))),
+          chartTable(Object.entries(values).reverse().map(([k, v]) => [dayText(k), cap(changeText(v))]))];
 }
 
 function loadDetail(range) {
   const load = E.loadResult(today(), allDays(), strengthInput().firstLogDay);
-  const ratioText = r => (r == null ? "Not available" : `${num(r, 2)}×`);
+  const ratioText = r => (r == null ? "Not available" : cap(changeText(r)));
   return [
     loadCard(load),
     card(header("Today's ratios", { color: "load", glyph: "÷" }),
-      h("div", { class: "tiles" }, tile("Activity ratio", ratioText(load.activityRatio), "7-day ÷ 28-day energy"),
-        tile("Strength ratio", ratioText(load.strengthRatio), "7-day ÷ 28-day minutes × effort")),
-      caption(load.strengthRatio == null ? "Strength ratio needs 14 days of log history and sessions with duration and effort." : "The higher of the two is the load ratio.")),
+      h("div", { class: "tiles" }, tile("Activity", ratioText(load.activityRatio), "last 7 days vs your usual"),
+        tile("Strength training", ratioText(load.strengthRatio), "minutes × effort, last 7 days vs usual")),
+      caption(load.strengthRatio == null ? "Strength training counts once you have 14 days of log history and sessions with duration and effort." : "The higher of the two is your training load.")),
     segmented([[7, "7 days"], [28, "28 days"], [90, "90 days"]], range, v => replaceSheet(() => loadDetail(v)), "Range"),
-    card(header("Load ratio history", { color: "load", glyph: "◔" }), loadChart(E.lastDays(today(), range), 220)),
+    card(header("Training load history", { color: "load", glyph: "◔" }), loadChart(E.lastDays(today(), range), 220)),
     card(header("What the zones mean", { glyph: "ⓘ" }),
-      h("p", null, "Up to 1.3: your last week matches your usual training. Above 1.3: the advice becomes one level easier. Above 1.5: always Do less. Uses complete days ending yesterday.")),
+      h("p", null, "Green: your last 7 days are up to 30% above your usual training. Yellow, 30–50% above: the advice becomes one level easier. Red, more than 50% above: always Do less. Uses complete days ending yesterday.")),
   ];
 }
 
@@ -483,7 +520,8 @@ function metricDetail(m, range) {
     card(header(m.title, { color: m.color, glyph: m.glyph }),
       entries.length ? chart({ keys, values, color: m.color, bars: m.bars, band: m.bars ? null : base, axes: true, height: 220, format: v => mf(m, v), label: m.title,
                                hint: "Tap a day to see its value. Tap it again to clear." + (m.bars ? "" : " Shaded band: your usual range.") })
-                     : noDataHelp(m.what)),
+                     : noDataHelp(m.what),
+      chartTable(entries.slice().reverse().map(([k, v]) => [dayText(k), mf(m, v)]))),
   ];
   if (base && entries.length) {
     const latest = entries[entries.length - 1];
@@ -491,7 +529,7 @@ function metricDetail(m, range) {
     kids.push(card(header(`Last ${range} days`, { color: m.color, glyph: "≡" }), h("div", { class: "tiles" },
       tile("Latest", mf(m, latest[1]), dayText(latest[0])), tile("Average", mf(m, base.mean)),
       tile("Lowest", mf(m, low[1]), dayText(low[0])), tile("Highest", mf(m, high[1]), dayText(high[0])),
-      base.sd > 0 && !m.bars && tile("Usual range", `${mf(m, base.mean - base.sd)} – ${mf(m, base.mean + base.sd)}`, "average ± 1 SD"),
+      base.sd > 0 && !m.bars && tile("Usual range", `${mf(m, base.mean - base.sd)} – ${mf(m, base.mean + base.sd)}`, "where most of your days fall"),
       tile("Days with data", `${entries.length} of ${range}`),
       m === METRICS.sleep && tile("Sleep target", mf(m, sleepTarget()), `${entries.filter(([, v]) => v >= sleepTarget()).length} nights reached it`))));
   }
@@ -503,48 +541,92 @@ function howItWorks() {
   const sec = (title, ...paras) => card(h("h3", null, title), paras.map(p => h("p", null, p)));
   return [
     card(h("p", null, h("b", null, "These are adjustable training heuristics, not medical advice. They can't diagnose anything. If you feel unwell, rest and talk to a health professional."))),
-    sec("Baseline", "Your baseline is the previous 28 days, not counting today. Strain only recommends once at least 14 of those days have at least two of HRV, resting heart rate and sleep. Until then it shows “Building your baseline (X/14 days)”."),
-    sec("Recovery (0–100)", "HRV, 40%: 50 at your baseline average, +25 for each standard deviation above it, −25 for each below.",
+    sec("Baseline", "Heart rate variability and resting heart rate are compared with your own usual: the previous 28 days, not counting today. They count once at least 14 of those days have at least two of heart rate variability, resting heart rate and sleep.",
+      "Sleep and the daily check-in don't need a baseline, so with both you get advice from day one, with or without a watch."),
+    sec("Recovery (0–100)", "Heart rate variability, 40%: 50 at your usual, +25 for each standard deviation above it, −25 for each below.",
       "Resting heart rate, 30%: the same scale, inverted. Lower than usual scores higher.",
       "Sleep, 30%: last night's asleep hours ÷ your sleep target × 100. Only asleep stages count, not time in bed or awake. Sleep counts for the day you wake up.",
-      "Each part is limited to 0–100. If one is missing, the others are re-weighted. With fewer than two, there's no score. If your baseline doesn't vary at all, that part scores 50."),
+      "How you feel, 30%: your check-in answers (sleep quality, energy, soreness, each 1–5) as 0–100. Soreness counts against you.",
+      "Each part is limited to 0–100. If one is missing, the others count more. With fewer than two, there's no score. If your baseline doesn't vary at all, that part scores 50."),
     sec("Load", "Uses complete days ending yesterday.", "Activity ratio = 7-day average active energy ÷ 28-day average.",
       "Strength ratio = 7-day average of (session minutes × effort) ÷ 28-day average. Rest days count as 0. Ignored until you have 14 days of log history, or if the 28-day average is 0.",
       "Load ratio = the higher of the two. If neither exists, the recommendation uses recovery alone and says so."),
     sec("Result", "Recovery 67 or more: Do more. Recovery 34 up to 67: Keep it steady. Recovery below 34: Do less.",
-      "Load ratio above 1.3: one level easier. Above 1.5: always Do less.", "“I'm sick, sore or injured” overrides everything: Rest today."),
+      "Last 7 days more than 30% above your usual training (load ratio above 1.3): one level easier. More than 50% above: always Do less.", "“I'm sick, sore or injured” overrides everything: Rest today."),
     sec("Where the numbers come from", "The iPhone app reads Apple Health directly. A browser can't, so the web version uses the file the Health app exports, plus anything you type in the check-in. Typed numbers replace imported ones for that day."),
     sec("Privacy", "Strain has no servers, accounts or tracking. The web version reads your files inside this browser and keeps everything on this device unless you save a backup."),
   ];
 }
 
-/** Type or correct one day's health numbers. Blank fields fall back to the import. */
+/** The daily check-in: three questions, last night's sleep, and optional numbers from the Health app (CheckInView in CheckIn.swift). */
 function checkinSheet(day) {
-  const imported = health.imported?.days?.[day] ?? {}, manual = health.manual[day] ?? {};
+  const imported = health.imported?.days?.[day] ?? {}, manual = health.manual[day] ?? {}, existing = checkInFor(day);
+  const answers = { sleepQuality: existing?.sleepQuality ?? 3, energy: existing?.energy ?? 3, soreness: existing?.soreness ?? 1 };
+  const question = (key, title) => h("fieldset", { class: "card choices" }, h("legend", null, title),
+    WORDS[key].map((w, i) => h("label", null, h("input", { type: "radio", name: key, value: i + 1, checked: answers[key] === i + 1,
+                                                          onchange: () => { answers[key] = i + 1; } }), w)));
   const fields = [["sleepHours", "Sleep last night (hours asleep)", 0.1, 0, 24], ["restingHR", "Resting heart rate (bpm)", 1, 20, 220],
-                  ["hrvMs", "HRV (ms)", 1, 1, 400], ["activeEnergyKcal", "Active energy (kcal)", 1, 0, 10000], ["heartRate", "Average heart rate (bpm)", 1, 20, 220]];
+                  ["hrvMs", "Heart rate variability (ms)", 1, 1, 400], ["activeEnergyKcal", "Active energy (kcal)", 1, 0, 10000], ["heartRate", "Average heart rate (bpm)", 1, 20, 220]];
   const inputs = {};
+  const field = ([f, label, step, min, max]) => {
+    inputs[f] = h("input", { type: "number", inputmode: "decimal", step, min, max, value: manual[f] ?? "",
+                             placeholder: imported[f] != null ? `${num(imported[f], step < 1 ? 1 : 0)} (imported)` : f === "sleepHours" ? "e.g. 7.5" : "" });
+    return h("label", { class: "field" }, label, inputs[f]);
+  };
   return [
-    card(h("label", { class: "field" }, "Day", h("input", { type: "date", value: day, max: today(), onchange: e => e.target.value && replaceSheet(() => checkinSheet(e.target.value)) })),
-      caption("Find these in the Health app under Browse: Sleep, Heart (Resting Heart Rate, Heart Rate Variability) and Activity. Strain needs 14 past days with at least two of sleep, resting heart rate and HRV before it recommends, so you can fill in earlier days too.")),
-    card(fields.map(([f, label, step, min, max]) => {
-      inputs[f] = h("input", { type: "number", inputmode: "decimal", step, min, max, value: manual[f] ?? "",
-                               placeholder: imported[f] != null ? `${num(imported[f], step < 1 ? 1 : 0)} (imported)` : "" });
-      return h("label", { class: "field" }, label, inputs[f]);
-    })),
+    card(h("label", { class: "field" }, "Day", h("input", { type: "date", value: day, max: today(), onchange: e => e.target.value && replaceSheet(() => checkinSheet(e.target.value)) }))),
+    question("sleepQuality", "How did you sleep?"), question("energy", "How is your energy?"), question("soreness", "How sore are you?"),
+    card(field(fields[0]), caption(imported.sleepHours != null ? "Leave blank to use the imported sleep." : "Sleep and this check-in are enough for advice.")),
+    h("details", { class: "card", open: fields.slice(1).some(([f]) => manual[f] != null) },
+      h("summary", null, "Numbers from the Health app (optional)"),
+      caption("With an Apple Watch, find these in the Health app under Browse: Heart (Resting Heart Rate, Heart Rate Variability) and Activity. Heart measures count once 14 past days have them, so you can fill in earlier days too."),
+      fields.slice(1).map(field)),
     h("button", { class: "btn primary wide", type: "button", onclick: () => {
       const entry = {};
       for (const [f, label, , min, max] of fields) {
-        const raw = inputs[f].value.trim();
+        const raw = inputs[f].value.trim().replace(",", ".");
         if (raw === "") continue;
         const v = Number(raw);
         if (!isFinite(v) || v < min || v > max) { toast(`${label.split(" (")[0]} must be between ${min} and ${max}.`); inputs[f].focus(); return; }
         entry[f] = v;
       }
       if (Object.keys(entry).length) health.manual[day] = entry; else delete health.manual[day];
+      db.checkIns = db.checkIns.filter(c => c.day !== day).concat({ day, ...answers });
       changed(); popSheet(); toast("Saved.");
     } }, "Save"),
-    Object.keys(manual).length > 0 && caption("To go back to the imported numbers, clear the fields and save."),
+    existing && h("button", { class: "btn destructive wide", type: "button", onclick: () => {
+      const before = { c: existing, m: health.manual[day] };
+      db.checkIns = db.checkIns.filter(c => c !== existing); delete health.manual[day];
+      changed(); popSheet();
+      undoable("Check-in deleted.", () => { db.checkIns.push(before.c); if (before.m) health.manual[day] = before.m; });
+    } }, "Delete this check-in"),
+  ];
+}
+
+/** First run (WelcomeView.swift): watch or not, units, sleep target, exercises. */
+function welcomeSheet() {
+  const choice = (name, options, value, onpick) => h("div", { class: "segmented", role: "radiogroup" }, options.map(([v, t]) =>
+    h("button", { type: "button", role: "radio", "aria-checked": String(v === value), "aria-pressed": String(v === value), onclick: () => { onpick(v); replaceSheet(welcomeSheet); } }, t)));
+  const target = sleepTarget();
+  return [
+    card(h("p", null, "Strain suggests whether to do more, the same or less training today, from your sleep, how you feel and your training log."),
+      caption("Everything stays on this device. Training heuristics, not medical advice.")),
+    card(h("h3", null, "Do you wear an Apple Watch?"),
+      choice("watch", [[true, "Yes"], [false, "No"]], prefs.hasWatch ?? true, v => { prefs.hasWatch = v; save(); }),
+      caption(prefs.hasWatch === false ? "No problem. A 30-second daily check-in plus last night's sleep is enough for advice."
+                                       : "Import your Apple Health export for heart rate variability and resting heart rate. Until 14 days are in, sleep and the check-in give advice.")),
+    card(h("h3", null, "Weights in"), choice("unit", [["kg", "Kilograms (kg)"], ["lb", "Pounds (lb)"]], unit(), v => { prefs.unit = v; save(); })),
+    card(h("div", { class: "row", style: "justify-content:space-between" }, h("h3", null, "Sleep target"),
+      h("div", { class: "stepper", role: "group", "aria-label": `Sleep target ${num(target, 2)} hours` },
+        h("button", { type: "button", "aria-label": "Decrease sleep target", disabled: target <= 5, onclick: () => { db.sleepTargetHours = target - 0.25; save(); replaceSheet(welcomeSheet); } }, "−"),
+        h("b", { style: "min-width:4.5rem;text-align:center" }, formatted(target, 2, "h")),
+        h("button", { type: "button", "aria-label": "Increase sleep target", disabled: target >= 12, onclick: () => { db.sleepTargetHours = target + 0.25; save(); replaceSheet(welcomeSheet); } }, "+")))),
+    card(h("h3", null, "Exercises you do"), db.exercises.map(e => {
+      const id = `w-${e.id}`;
+      return h("label", { class: "check", for: id }, e.name, h("input", { type: "checkbox", class: "switch", id, checked: !e.isArchived,
+        onchange: ev => { e.isArchived = !ev.target.checked; save(); } }));
+    }), caption("Add your own in Settings → Manage exercises.")),
+    h("button", { class: "btn primary wide", type: "button", onclick: () => { prefs.welcomed = true; changed(false); $("sheet").close(); } }, "Start"),
   ];
 }
 
@@ -556,7 +638,7 @@ function renderLog() {
   const active = db.exercises.filter(e => !e.isArchived);
   if (!exById(selected) || exById(selected).isArchived) { selected = active[0]?.id ?? null; logReps = logWeight = null; }
   const ex = exById(selected), last = ex && lastSetOf(ex.id);
-  if (logReps == null) { logReps = last?.reps ?? 10; logWeight = last?.weightKg ?? 0; }
+  if (logReps == null) { logReps = last?.reps ?? 10; logWeight = last?.weightKg ?? 0; }   // logWeight is kg
   const session = todaySession();
   const add = (reps, weightKg, note) => {
     let s = todaySession();
@@ -572,16 +654,16 @@ function renderLog() {
         : caption("No active exercises. Add one in Settings → Manage exercises."),
       ex && [
         h("label", { class: "field" }, "Reps", stepper("reps", logReps, 1, 0, 1000, "reps")),
-        h("label", { class: "field" }, ex.kind === "bodyweight" ? "Added weight (kg)" : ex.perArm ? "Weight per arm (kg)" : "Weight (kg)",
-          stepper("weight", logWeight, 0.5, 0, 1000, "weight")),
+        h("label", { class: "field" }, `${ex.kind === "bodyweight" ? "Added weight" : ex.perArm ? "Weight per arm" : "Weight"} (${unit()})`,
+          stepper("weight", +toUnit(logWeight).toFixed(2), unitStep(), 0, Math.round(toUnit(1000)), `weight in ${unit() === "lb" ? "pounds" : "kilograms"}`)),
         h("label", { class: "field" }, "Note", h("input", { id: "note", type: "text", maxlength: 200, placeholder: "optional" })),
         last && caption(`Pre-filled from your last ${ex.name}: ${last.reps} reps, ${weightText(last)}, ${shortDate(refToMs(last.createdAt))}.`),
         h("div", { class: "row" },
           last && h("button", { class: "btn", type: "button", style: "flex:1", onclick: () => add(last.reps, last.weightKg, last.note) },
             "↺ Repeat " + describeRecord(ex, { reps: last.reps, weightKg: last.weightKg })),
           h("button", { class: "btn primary", type: "button", style: "flex:1", onclick: () => {
-            const reps = Math.round(+$("reps").value), weightKg = +$("weight").value;
-            if (!(reps >= 0 && reps <= 1000) || !(weightKg >= 0 && weightKg <= 1000)) { toast("Reps and weight must be between 0 and 1000."); return; }
+            const reps = Math.round(+$("reps").value), weightKg = fromUnit(+$("weight").value);
+            if (!(reps >= 0 && reps <= 1000) || !(weightKg >= 0 && weightKg <= 1000)) { toast(`Reps must be 0–1000 and weight 0–${Math.round(toUnit(1000))} ${unit()}.`); return; }
             logReps = reps; logWeight = weightKg;
             add(reps, weightKg, $("note").value.trim());
           } }, "+ Add set")),
@@ -591,7 +673,7 @@ function renderLog() {
   ];
 }
 // Keep typed values when the page redraws.
-document.addEventListener("change", e => { if (e.target.id === "reps") logReps = +e.target.value; if (e.target.id === "weight") logWeight = +e.target.value; });
+document.addEventListener("change", e => { if (e.target.id === "reps") logReps = +e.target.value; if (e.target.id === "weight") logWeight = fromUnit(+e.target.value); });
 
 /** Duration, effort and the sets of one session (SessionDetails in LogView.swift). */
 function sessionDetails(session) {
@@ -611,6 +693,14 @@ function sessionDetails(session) {
           h("small", null, [weightText(set), set.note].filter(Boolean).join(" · "))), h("span", { class: "chev", "aria-hidden": "true" }, "›")))),
   ];
 }
+function deleteSet(session, set) {
+  const at = session.sets.indexOf(set);
+  session.sets = session.sets.filter(x => x !== set);
+  changed();
+  undoable(`Deleted ${exById(set.exerciseID)?.name ?? "set"}, ${set.reps} reps.`, () => {
+    if (db.sessions.includes(session) && !session.sets.some(x => x.id === set.id)) session.sets.splice(at, 0, set);
+  });
+}
 
 function setEditor(sessionId, setId) {
   const session = db.sessions.find(s => s.id === sessionId), set = session?.sets.find(x => x.id === setId);
@@ -618,19 +708,15 @@ function setEditor(sessionId, setId) {
   const bw = exById(set.exerciseID)?.kind === "bodyweight";
   return [
     card(h("label", { class: "field" }, "Reps", stepper("edit-reps", set.reps, 1, 0, 1000, "reps")),
-      h("label", { class: "field" }, bw ? "Added kg" : "kg", stepper("edit-weight", set.weightKg, 0.5, 0, 1000, "weight")),
+      h("label", { class: "field" }, `${bw ? "Added weight" : "Weight"} (${unit()})`, stepper("edit-weight", +toUnit(set.weightKg).toFixed(2), unitStep(), 0, Math.round(toUnit(1000)), "weight")),
       h("label", { class: "field" }, "Note", h("input", { id: "edit-note", type: "text", maxlength: 200, value: set.note }))),
     h("button", { class: "btn primary wide", type: "button", onclick: () => {
-      const reps = Math.round(+$("edit-reps").value), w = +$("edit-weight").value;
+      const reps = Math.round(+$("edit-reps").value), w = fromUnit(+$("edit-weight").value);
       if (!(reps >= 0 && reps <= 1000) || !(w >= 0 && w <= 1000)) { toast("Reps and weight must be between 0 and 1000."); return; }
       Object.assign(set, { reps, weightKg: w, note: $("edit-note").value.trim() });
       changed(); popSheet();
     } }, "Save"),
-    h("button", { class: "btn destructive wide", type: "button", onclick: () => {
-      if (!confirm(`Delete this set?\n${exById(set.exerciseID)?.name ?? "Set"}: ${set.reps} reps, ${weightText(set)}. This can't be undone.`)) return;
-      session.sets = session.sets.filter(x => x.id !== setId);
-      changed(); popSheet();
-    } }, "Delete set"),
+    h("button", { class: "btn destructive wide", type: "button", onclick: () => { popSheet(); deleteSet(session, set); } }, "Delete set"),
   ];
 }
 
@@ -679,7 +765,7 @@ function renderProgress() {
       header(ex.name + (ex.isArchived ? " (archived)" : ""), { color: "strength", glyph: ex.kind === "bodyweight" ? "🤸" : "🏋", chevron: true }),
       chart({ ...w, color: "strength", bars: true, height: 50, dimAllButLast: true, label: "Last 8 weeks", format: String }),
       h("div", { class: "row", style: "justify-content:space-between" },
-        top && h("b", { style: "color:var(--energy);font-size:13px" }, "🏆 " + describeRecord(ex, top)),
+        top && h("b", { style: "color:var(--energy);font-size:.8rem" }, "🏆 " + describeRecord(ex, top)),
         caption(`${recs.reduce((a, r) => a + r.reps, 0)} reps total`)));
   });
 }
@@ -690,15 +776,17 @@ function exerciseDetail(id) {
   const recs = records(id), repsFirst = ex.kind === "bodyweight";
   const pbs = E.personalBests(recs, repsFirst).reverse(), top = E.best(recs, repsFirst), w = weeklyPoints(ex, 12);
   return [
-    card(h("div", { class: "stack", style: "gap:6px;align-items:center;text-align:center" }, h("span", { style: "font-size:44px", "aria-hidden": "true" }, "🏆"),
+    card(h("div", { class: "stack", style: "gap:6px;align-items:center;text-align:center" }, h("span", { style: "font-size:2.6rem", "aria-hidden": "true" }, "🏆"),
       h("span", { class: "big" }, top ? describeRecord(ex, top) : "—"), caption("Best set"))),
     h("div", { class: "grid2" }, card(h("b", { class: "big" }, String(recs.reduce((a, r) => a + r.reps, 0))), caption("Total reps")),
       card(h("b", { class: "big" }, String(recs.length)), caption("Sets logged"))),
     card(header(repsFirst ? "Weekly reps" : "Weekly volume", { color: "strength", glyph: "▮", trailing: "last 12 weeks" }),
       chart({ ...w, color: "strength", bars: true, axes: true, height: 180, dimAllButLast: true, label: `Weekly ${repsFirst ? "reps" : "volume"} for the last 12 weeks`,
               title: k => `Week of ${E.keyToDate(k).toLocaleDateString(undefined, { day: "numeric", month: "short" })}`,
-              format: v => (repsFirst ? `${v} reps` : `${num(v, 0)} kg volume`), hint: "Tap a week for its total." }),
-      !repsFirst && caption(`Volume = reps × kg${ex.perArm ? " per arm" : ""}.`)),
+              format: v => (repsFirst ? `${v} reps` : `${num(toUnit(v), 0)} ${unit()} volume`), hint: "Tap a week for its total." }),
+      !repsFirst && caption(`Volume = reps × ${unit()}${ex.perArm ? " per arm" : ""}.`),
+      chartTable(w.keys.slice().reverse().map(k => [`Week of ${E.keyToDate(k).toLocaleDateString(undefined, { day: "numeric", month: "short" })}`,
+                                                  repsFirst ? `${w.values[k]} reps` : `${num(toUnit(w.values[k]), 0)} ${unit()} volume`]), ["Week", repsFirst ? "Reps" : "Volume"])),
     card(header("Personal bests", { color: "energy", glyph: "🏆" }), h("div", { class: "list" }, pbs.map((pb, i) =>
       h("div", { class: "item", style: "cursor:default" },
         h("span", { "aria-hidden": "true", style: i ? "filter:grayscale(1);opacity:.6" : "" }, "🏆"),
@@ -740,7 +828,7 @@ function workoutsCard(fromKey) {
     !workouts().length ? noDataHelp("workouts") : !list.length && caption("No workouts in this range."),
     h("div", { class: "list" }, list.map(w => h("button", { class: "item", type: "button", onclick: () => openSheet("Workout", () => workoutDetail(w, longest)),
         "aria-label": `${w.name}, ${shortDate(w.start)}, ${durationText(w.durationMinutes)}. Shows details` },
-      h("span", { class: "grow" }, h("b", { style: "font-size:15px" }, w.name),
+      h("span", { class: "grow" }, h("b", { style: "font-size:.9rem" }, w.name),
         h("div", { class: "bar", style: `--c:var(--recovery);width:${Math.max(4, w.durationMinutes / longest * 100)}%`, "aria-hidden": "true" }),
         h("small", null, [`${shortDate(w.start)} ${timeText(w.start)}`, durationText(w.durationMinutes), w.energyKcal != null && formatted(w.energyKcal, 0, "kcal")].filter(Boolean).join(" · "))),
       h("span", { class: "chev", "aria-hidden": "true" }, "›")))));
@@ -748,7 +836,7 @@ function workoutsCard(fromKey) {
 
 function workoutDetail(w, longest) {
   return [
-    card(h("div", { class: "stack", style: "gap:6px;align-items:center;text-align:center" }, h("span", { style: "font-size:44px", "aria-hidden": "true" }, "🏃"),
+    card(h("div", { class: "stack", style: "gap:6px;align-items:center;text-align:center" }, h("span", { style: "font-size:2.6rem", "aria-hidden": "true" }, "🏃"),
       h("span", { class: "big" }, w.name), caption(longDate(w.start)))),
     card(h("div", { class: "tiles" },
       tile("Time", `${timeText(w.start)} – ${timeText(w.start + w.durationMinutes * 60e3)}`), tile("Duration", durationText(w.durationMinutes)),
@@ -840,6 +928,8 @@ function renderSettings() {
         if (!confirm("Remove the imported Apple Health data from this browser? Typed check-ins and your exercise log stay. Apple Health itself isn't touched.")) return;
         health.imported = null; changed(false); toast("Imported health data removed.");
       } }, "Remove imported data")),
+    card(header("Units", { color: "strength", glyph: "⚖" }), h("span", null, "Weights"),
+      segmented([["kg", "Kilograms (kg)"], ["lb", "Pounds (lb)"]], unit(), v => { prefs.unit = v; changed(false); }, "Weight unit")),
     card(header("Exercises", { color: "strength", glyph: "🏋" }), row("Manage exercises", () => openSheet("Exercises", exercisesSheet))),
     card(header("Backup", { color: "load", glyph: "⇅" }),
       h("div", { class: "list" }, row("Export full backup (JSON)", exportBackup), row("Export sets (CSV)", exportCSV),
@@ -866,8 +956,33 @@ function importSheet() {
       h("li", null, "Come back here, tap ", h("b", null, "Choose export file"), " and pick ", h("b", null, "export.zip"), ".")),
       caption(`Strain reads the last ${HISTORY_DAYS} days of sleep, heart rate, resting heart rate, HRV, active energy and workouts. The file is read inside this browser and never uploaded. Import again whenever you want newer numbers; it replaces the previous import.`)),
     h("button", { class: "btn primary wide", type: "button", onclick: () => $("health-file").click() }, "Choose export file"),
+    card(h("h3", null, "Quicker: a CSV of daily numbers"),
+      h("p", null, "Instead of the full export, you can import a small CSV file with one row per day. Columns (any of them, in any order):"),
+      h("pre", null, "date,sleep_hours,resting_hr,hrv_ms,active_kcal\n2026-12-09,7.4,52,61,540"),
+      caption("Numbers from the file count like typed check-in numbers and replace imported ones for those days."),
+      h("details", null, h("summary", null, "Make the CSV with an iPhone Shortcut (untested)"),
+        h("ol", { class: "steps" },
+          h("li", null, "In the Shortcuts app, make a new shortcut."),
+          h("li", null, "Add ", h("b", null, "Find Health Samples"), " for Sleep, Resting Heart Rate, Heart Rate Variability and Active Energy, each limited to the last 7 days."),
+          h("li", null, "Add ", h("b", null, "Text"), " that builds the header line above and one line per day from those results."),
+          h("li", null, "Add ", h("b", null, "Save File"), " to save it as ", h("b", null, "strain.csv"), " in Files."),
+          h("li", null, "Here, tap ", h("b", null, "Choose CSV file"), " and pick it.")),
+        caption("This recipe hasn't been tested end to end. Shortcuts' Health actions vary between iOS versions, so you may need to adjust it.")),
+      h("button", { class: "btn wide", type: "button", onclick: () => $("csv-file").click() }, "Choose CSV file")),
   ];
 }
+
+$("csv-file").onchange = async e => {
+  const file = e.target.files[0];
+  e.target.value = "";
+  if (!file) return;
+  try {
+    const days = parseHealthCSV(await file.text());
+    for (const [d, v] of Object.entries(days)) health.manual[d] = { ...health.manual[d], ...v };
+    if ($("sheet").open) $("sheet").close();
+    changed(); toast(`Imported ${plural(Object.keys(days).length, "day")} from the CSV.`, 4000);
+  } catch (err) { toast(`CSV import failed: ${err.message}`, 6000); }
+};
 
 $("health-file").onchange = async e => {
   const file = e.target.files[0];
@@ -937,7 +1052,8 @@ function download(name, text, type) {
 function exportBackup() {
   db.exportedAt = nowRef();
   // The iPhone app ignores webHealth; restoring here brings the imported and typed health numbers back.
-  const out = { ...db, sessions: [...db.sessions].sort((a, b) => a.date - b.date), webHealth: health };
+  const out = { ...db, sessions: [...db.sessions].sort((a, b) => a.date - b.date), webHealth: health,
+                checkIns: [...db.checkIns].sort((a, b) => (a.day < b.day ? -1 : 1)).map(c => ({ ...c, sleepHours: health.manual[c.day]?.sleepHours ?? null })) };
   download(`strain-backup-${today()}.json`, JSON.stringify(out, null, 2), "application/json");
   meta.unexported = 0; meta.lastExport = Date.now(); meta.dismissedAt = Date.now();
   save(); refresh();
@@ -965,6 +1081,9 @@ function validate(b) {
     for (const x of ss.sets) if (!isStr(x.id) || !ids.has(String(x.exerciseID).toUpperCase()) || !isNum(x.reps) || x.reps < 0 || !isNum(x.weightKg) || !isNum(x.createdAt))
       throw new Error("The backup file is damaged: a set refers to a missing exercise.");
   }
+  const rating = v => Number.isInteger(v) && v >= 1 && v <= 5;
+  for (const c of b.checkIns ?? []) if (!/^\d{4}-\d{2}-\d{2}$/.test(c?.day) || ![c.sleepQuality, c.energy, c.soreness].every(rating))
+    throw new Error("The backup file is damaged: a check-in is out of range.");
 }
 const FIELDS = ["hrvMs", "restingHR", "sleepHours", "activeEnergyKcal", "heartRate"];
 const cleanDays = d => Object.fromEntries(Object.entries(d ?? {}).filter(([k]) => /^\d{4}-\d{2}-\d{2}$/.test(k)).map(([k, v]) =>
@@ -1006,6 +1125,12 @@ function merge(b) {
         .map(w => ({ id: String(w.id), name: w.name, start: w.start, durationMinutes: w.durationMinutes, energyKcal: finite(w.energyKcal) ? w.energyKcal : null })) };
   }
   if (wh?.manual) Object.assign(health.manual, cleanDays(wh.manual));
+  for (const c of b.checkIns ?? []) {
+    const i = db.checkIns.findIndex(x => x.day === c.day);
+    if (i < 0) added++;
+    db.checkIns.splice(i < 0 ? db.checkIns.length : i, i < 0 ? 0 : 1, { day: c.day, sleepQuality: c.sleepQuality, energy: c.energy, soreness: c.soreness });
+    if (finite(c.sleepHours) && c.sleepHours >= 0 && c.sleepHours <= 24 && health.manual[c.day]?.sleepHours == null) (health.manual[c.day] ??= {}).sleepHours = c.sleepHours;
+  }
   return added;
 }
 $("backup-file").onchange = async e => {
@@ -1054,6 +1179,7 @@ $("open-app").hidden = !isIOS || installed();   // strain:// opens the native ap
 let lastDay = today();
 setInterval(() => { if (today() !== lastDay) { lastDay = today(); refresh(); } }, 60e3);   // "today" and the sick toggle roll over at midnight
 refresh();
+if (!prefs.welcomed) openSheet("Welcome to Strain", welcomeSheet);
 
 if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
 

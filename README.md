@@ -1,16 +1,18 @@
 # Strain
 
-A personal iPhone app that reads your Apple Watch data from Apple Health, logs strength sets, and suggests whether to **do more**, **keep it steady** or **do less** today.
+A personal iPhone app that reads your Apple Health data, logs strength sets, and suggests whether to **do more**, **keep it steady** or **do less** today.
 
-- Reads sleep, heart rate, resting heart rate, HRV, active energy and workouts. **Read-only**: it never writes to Health.
-- Logs strength exercises (sets, reps, kg, sessions with duration and effort).
-- Shows the reasoning with real numbers, plus a "How this works" screen with every formula.
+- Works with or without an Apple Watch. A 30-second daily check-in (sleep quality, energy, soreness) plus last night's sleep gives advice from day one. With a watch, heart rate variability and resting heart rate join after 14 days.
+- Reads sleep, heart rate, resting heart rate, heart rate variability, active energy and workouts. **Read-only**: it never writes to Health.
+- Logs strength exercises (sets, reps, kg or lb, sessions with duration and effort). Deleting a set can be undone.
+- Shows the reasoning in plain words ("42% more than usual"), with a "Show as table" option under charts and a "How this works" screen with every formula.
+- Accessible: follows the iPhone's text size, VoiceOver labels, never uses colour alone, respects Reduce Motion.
 
 The recommendation is a set of adjustable training heuristics, **not medical advice**.
 
 ## Try it in a browser
 
-**https://m3gabraintin-c.github.io/strain-ios/** opens the full app in a browser, with nothing to install: Today, Log, Progress, Trends and Settings, using the same recommendation maths (`docs/engine.js`, checked against the Swift code by `web-tests`). Browsers can't read Apple Health, so the web version imports the file the Health app exports (**Health > your picture > Export All Health Data**) and has a check-in form for typing a day's numbers. It can be added to the home screen (Safari: **Share > Add to Home Screen**; Chrome: **Install app**), works offline, and its data stays on that device. Every copy updates itself within minutes of a new release, on any device. Browser data can disappear (cleared website data, private tabs, Safari after weeks away), so Settings explains the risk and offers backups. To move to the iPhone app, export on the web page, then use **Settings > Restore from backup** in the app. Exercises with the same name and type are merged, not duplicated.
+**https://m3gabraintin-c.github.io/strain-ios/** opens the full app in a browser, with nothing to install: Today, Log, Progress, Trends and Settings, using the same recommendation maths (`docs/engine.js`, checked against the Swift code by `web-tests`). Browsers can't read Apple Health, so the web version imports the file the Health app exports (**Health > your picture > Export All Health Data**) or a small CSV of daily numbers, and has the same daily check-in. An iPhone Shortcut recipe for making that CSV is included in the app, marked untested. It can be added to the home screen (Safari: **Share > Add to Home Screen**; Chrome: **Install app**), works offline, and its data stays on that device. Every copy updates itself within minutes of a new release, on any device. Browser data can disappear (cleared website data, private tabs, Safari after weeks away), so Settings explains the risk and offers backups. To move to the iPhone app, export on the web page, then use **Settings > Restore from backup** in the app. Exercises with the same name and type are merged, not duplicated.
 
 The web version is static files in [`docs/`](docs), served by GitHub Pages. It has no server, no accounts and no tracking, and its security policy blocks every request to other sites. Run its tests with `TZ=UTC node --test 'web-tests/*.test.js'`.
 
@@ -122,9 +124,11 @@ Rules that protect your log:
 |---|---|
 | `Packages/StrainCore` | Pure Swift: recommendation engine, sleep merging, progress maths, and their unit tests. No UI or HealthKit. |
 | `Strain/Health` | HealthKit reading (statistics queries per day) and the simulator-only sample data. |
-| `Strain/Log` | SwiftData models, logging screen, backup, restore and CSV export. |
+| `Strain/Log` | SwiftData models (including the daily `CheckIn`), logging screen, backup, restore and CSV export. |
+| `Strain/Shared` | Design system, detail screens, units (`Units.swift`), undo (`Undo.swift`), first-run welcome (`WelcomeView.swift`). |
+| `Strain/Localizable.xcstrings` | String catalog. Xcode fills it with the app's text when you build, ready for translations. The recommendation sentences come from StrainCore and are English only for now. |
 | `Strain/Today`, `Progress`, `Trends`, `Settings` | The screens. |
-| `StrainTests` | App tests: persistence, backup round-trip, no duplicates on restore. |
+| `StrainTests` | App tests: persistence, opening a store from before check-ins, backup round-trip with check-ins, no duplicates on restore, units. |
 | `Config` | `Base.xcconfig` (shared), `Local.example.xcconfig` (template), `Strain.entitlements` (HealthKit), `Info.plist` (the `strain://` link the web version uses). |
 | `docs` | The web version served by GitHub Pages: `app.js` (screens), `engine.js` (StrainCore in JavaScript), `health.js` (Health export import), `sw.js` and `manifest.webmanifest` (home-screen install and offline). |
 | `scripts`, `.githooks` | `install-on-phone.sh` reinstalls the app over Wi-Fi; the `post-commit` hook runs it after app changes. |

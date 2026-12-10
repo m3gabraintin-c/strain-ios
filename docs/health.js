@@ -171,3 +171,25 @@ export async function importHealthExport(file, { name = file.name ?? "", now = n
   const firstMs = keyToDate(first).getTime();
   return { days, workouts: workouts.filter(w => w.start >= firstMs).sort((a, b) => b.start - a.start), importedAt: now.getTime() };
 }
+
+// ---------- CSV of daily numbers (an alternative to the full export) ----------
+
+/** Parses "date,sleep_hours,resting_hr,hrv_ms,active_kcal" rows into { day: fields }. Throws on a bad file. */
+export function parseHealthCSV(text) {
+  const COLS = { sleep_hours: ["sleepHours", 0, 24], resting_hr: ["restingHR", 20, 220], hrv_ms: ["hrvMs", 1, 400], active_kcal: ["activeEnergyKcal", 0, 10000] };
+  const lines = text.replace(/^\uFEFF/, "").split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+  const head = (lines.shift() ?? "").toLowerCase().split(/[,;\t]/).map(x => x.trim());
+  if (!head.includes("date") || !head.some(c => COLS[c])) throw new Error("the first line must name the columns, e.g. date,sleep_hours,resting_hr,hrv_ms,active_kcal.");
+  const out = {};
+  lines.forEach((line, i) => {
+    const cells = line.split(/[,;\t]/).map(x => x.trim()), day = cells[head.indexOf("date")];
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day ?? "")) throw new Error(`line ${i + 2}: the date must look like 2026-12-09.`);
+    head.forEach((c, j) => {
+      if (!COLS[c] || cells[j] == null || cells[j] === "") return;
+      const [f, min, max] = COLS[c], v = Number(cells[j]);
+      if (!isFinite(v) || v < min || v > max) throw new Error(`line ${i + 2}: ${c} must be between ${min} and ${max}.`);
+      (out[day] ??= {})[f] = v;
+    });
+  });
+  return out;
+}

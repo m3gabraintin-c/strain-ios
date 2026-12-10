@@ -32,7 +32,7 @@ func adviceKey(_ a: Advice) -> String {
     switch a { case .doMore: "doMore"; case .keepSteady: "keepSteady"; case .doLess: "doLess"; case .rest: "rest" }
 }
 func kindKey(_ k: RecoveryKind) -> String {
-    switch k { case .hrv: "hrv"; case .restingHR: "restingHR"; case .sleep: "sleep" }
+    switch k { case .hrv: "hrv"; case .restingHR: "restingHR"; case .sleep: "sleep"; case .feel: "feel" }
 }
 func opt(_ x: Double?) -> Any { x.map { $0 as Any } ?? NSNull() }
 
@@ -42,6 +42,8 @@ for n in 0..<400 {
     let today = shift(origin, rng.int(0, 300))
     let density = [0.95, 0.8, 0.5, 0.2][n % 4]          // how often each value is present
     let constantHRV = n % 17 == 0                        // SD 0 case
+    let noWatch = n % 5 == 4                             // phone only: typed sleep and check-ins
+    let checkIns = [0.0, 0.3, 0.8][n % 3]
     let hrvMean = rng.range(25, 90), rhrMean = rng.range(45, 70), kcalMean = rng.range(200, 900)
     var days: [DayMetrics] = []
     var jsDays: [String: Any] = [:]
@@ -51,15 +53,16 @@ for n in 0..<400 {
         if !rng.chance(0.9) { continue }
         let m = DayMetrics(
             day: d,
-            hrvMs: rng.chance(density) ? (constantHRV ? 50 : rng.range(hrvMean * 0.6, hrvMean * 1.4)) : nil,
-            restingHR: rng.chance(density) ? rng.range(rhrMean - 6, rhrMean + 6) : nil,
+            hrvMs: !noWatch && rng.chance(density) ? (constantHRV ? 50 : rng.range(hrvMean * 0.6, hrvMean * 1.4)) : nil,
+            restingHR: !noWatch && rng.chance(density) ? rng.range(rhrMean - 6, rhrMean + 6) : nil,
             sleepHours: rng.chance(density) ? rng.range(4, 10) : nil,
             activeEnergyKcal: rng.chance(density) ? rng.range(0, kcalMean * (i < 8 && n % 3 == 0 ? 2.2 : 1.2)) : nil,
             strengthLoad: firstLog != nil && d >= firstLog! && rng.chance(0.4) ? Double(rng.int(10, 90) * rng.int(1, 10)) : nil,
-            heartRate: nil)
+            heartRate: nil,
+            feel: rng.chance(checkIns) ? RecommendationEngine.feelScore(sleepQuality: rng.int(1, 5), energy: rng.int(1, 5), soreness: rng.int(1, 5)) : nil)
         days.append(m)
         jsDays[key(d)] = ["hrvMs": opt(m.hrvMs), "restingHR": opt(m.restingHR), "sleepHours": opt(m.sleepHours),
-                          "activeEnergyKcal": opt(m.activeEnergyKcal), "strengthLoad": opt(m.strengthLoad)]
+                          "activeEnergyKcal": opt(m.activeEnergyKcal), "strengthLoad": opt(m.strengthLoad), "feel": opt(m.feel)]
     }
     let sick = rng.chance(0.05)
     let target = [7.0, 7.5, 8.0, 8.5, 9.0][rng.int(0, 4)]
@@ -118,6 +121,10 @@ for _ in 0..<60 {
     ])
 }
 
-let out: [String: Any] = ["engine": engineCases, "sleep": sleepCases, "progress": progressCases]
+var feelCases: [[Int]] = []
+for q in 1...5 { for e in 1...5 { for s in 1...5 { feelCases.append([q, e, s]) } } }
+let feel = feelCases.map { ["input": $0, "score": round6(RecommendationEngine.feelScore(sleepQuality: $0[0], energy: $0[1], soreness: $0[2]))] as [String: Any] }
+
+let out: [String: Any] = ["feel": feel, "engine": engineCases, "sleep": sleepCases, "progress": progressCases]
 let data = try JSONSerialization.data(withJSONObject: out, options: [.sortedKeys])
 FileHandle.standardOutput.write(data)

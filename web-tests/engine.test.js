@@ -23,6 +23,10 @@ test("engine matches Swift", () => {
   });
 });
 
+test("check-in score matches Swift", () => {
+  for (const { input: [q, e, s], score } of golden.feel) near(E.feelScore(q, e, s), score, `${q}${e}${s}`);
+});
+
 test("sleep merging matches Swift", () => {
   for (const c of golden.sleep) {
     const got = E.sleepHoursByWakeDay(c.intervals);

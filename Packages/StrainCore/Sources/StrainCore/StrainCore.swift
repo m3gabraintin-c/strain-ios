@@ -11,9 +11,10 @@ public struct DayMetrics: Sendable, Equatable {
     public var activeEnergyKcal: Double?
     public var strengthLoad: Double?   // sum of session minutes x effort; nil = rest day
     public var heartRate: Double?      // daily average bpm, shown in Trends only
+    public var feel: Double?           // 0-100 from the daily check-in (RecommendationEngine.feelScore)
 
     public init(day: Date, hrvMs: Double? = nil, restingHR: Double? = nil, sleepHours: Double? = nil,
-                activeEnergyKcal: Double? = nil, strengthLoad: Double? = nil, heartRate: Double? = nil) {
+                activeEnergyKcal: Double? = nil, strengthLoad: Double? = nil, heartRate: Double? = nil, feel: Double? = nil) {
         self.day = day
         self.hrvMs = hrvMs
         self.restingHR = restingHR
@@ -21,8 +22,10 @@ public struct DayMetrics: Sendable, Equatable {
         self.activeEnergyKcal = activeEnergyKcal
         self.strengthLoad = strengthLoad
         self.heartRate = heartRate
+        self.feel = feel
     }
 
+    /// Measured values only: the baseline is for HRV and resting heart rate, so check-ins don't count toward it.
     var recoveryComponentCount: Int {
         [hrvMs, restingHR, sleepHours].compactMap { $0 }.count
     }
@@ -45,14 +48,15 @@ public enum Advice: String, Sendable, CaseIterable {
 }
 
 public enum RecoveryKind: String, Sendable, CaseIterable {
-    case hrv = "HRV"
+    case hrv = "Heart rate variability"
     case restingHR = "Resting heart rate"
     case sleep = "Sleep"
+    case feel = "How you feel"
 
     public var weight: Double {
         switch self {
         case .hrv: 0.4
-        case .restingHR, .sleep: 0.3
+        case .restingHR, .sleep, .feel: 0.3
         }
     }
 }
@@ -60,7 +64,7 @@ public enum RecoveryKind: String, Sendable, CaseIterable {
 public struct ComponentScore: Sendable, Equatable {
     public var kind: RecoveryKind
     public var value: Double          // today's raw value (ms, bpm or hours)
-    public var baselineMean: Double?  // nil for sleep, which uses the target
+    public var baselineMean: Double?  // nil for sleep (uses the target) and feel (already 0-100)
     public var baselineSD: Double?
     public var score: Double          // 0-100
 }
@@ -74,7 +78,7 @@ public struct LoadResult: Sendable, Equatable {
 public struct Assessment: Sendable, Equatable {
     public enum Status: Sendable, Equatable {
         case recommendation(Advice)
-        case buildingBaseline(days: Int)   // fewer than 14 usable baseline days
+        case buildingBaseline(days: Int)   // fewer than 14 usable baseline days and no sleep + check-in today
         case notEnoughData                 // fewer than two recovery components today
     }
 
@@ -120,28 +124,35 @@ public struct RecommendationEngine: Sendable {
 
         let baseline = (1...Self.baselineDays).compactMap { byDay[shift(today, -$0)] }
         let usableDays = baseline.filter { $0.recoveryComponentCount >= 2 }.count
-        if usableDays < Self.minBaselineDays {
-            return Assessment(status: .buildingBaseline(days: usableDays), recovery: nil, components: [],
-                              load: load, reasons: [], notes: [])
-        }
+        let baselineReady = usableDays >= Self.minBaselineDays
 
+        // HRV and resting heart rate are compared with your own baseline, so they wait for it. Sleep and the
+        // check-in are scored on their own, which lets people without a watch get advice from day one.
         let todayMetrics = byDay[today]
         var components: [ComponentScore] = []
-        if let v = todayMetrics?.hrvMs, let c = zScored(.hrv, v, baseline.compactMap(\.hrvMs), inverted: false) {
+        if baselineReady, let v = todayMetrics?.hrvMs, let c = zScored(.hrv, v, baseline.compactMap(\.hrvMs), inverted: false) {
             components.append(c)
         }
-        if let v = todayMetrics?.restingHR, let c = zScored(.restingHR, v, baseline.compactMap(\.restingHR), inverted: true) {
+        if baselineReady, let v = todayMetrics?.restingHR, let c = zScored(.restingHR, v, baseline.compactMap(\.restingHR), inverted: true) {
             components.append(c)
         }
         if let v = todayMetrics?.sleepHours, sleepTargetHours > 0 {
             components.append(ComponentScore(kind: .sleep, value: v, baselineMean: nil, baselineSD: nil,
                                              score: clamp(v / sleepTargetHours * 100)))
         }
-        let missing = RecoveryKind.allCases.filter { k in !components.contains { $0.kind == k } }.map(\.rawValue)
+        if let f = todayMetrics?.feel {
+            components.append(ComponentScore(kind: .feel, value: f, baselineMean: nil, baselineSD: nil, score: clamp(f)))
+        }
+        let measured: [RecoveryKind] = [.hrv, .restingHR, .sleep]
+        let missing = measured.filter { k in !components.contains { $0.kind == k } }.map { $0.rawValue.lowercasedFirst }
 
         guard components.count >= 2 else {
+            if !baselineReady {
+                return Assessment(status: .buildingBaseline(days: usableDays), recovery: nil, components: [],
+                                  load: load, reasons: [], notes: [])
+            }
             return Assessment(status: .notEnoughData, recovery: nil, components: components, load: load, reasons: [],
-                              notes: ["Missing today: " + missing.joined(separator: ", ") + ". At least two are needed."])
+                              notes: ["Missing today: " + missing.joined(separator: ", ") + ". Add a check-in, or wear your watch tonight."])
         }
 
         let totalWeight = components.reduce(0) { $0 + $1.kind.weight }
@@ -152,10 +163,14 @@ public struct RecommendationEngine: Sendable {
         if let ratio = load.ratio {
             if ratio > 1.5 { advice = .doLess } else if ratio > 1.3 { advice = advice.easier }
         } else {
-            notes.append("No load data yet, so this uses recovery alone.")
+            notes.append("No training history yet, so this is based on recovery only.")
         }
-        if !missing.isEmpty {
-            notes.append("No \(missing.joined(separator: " or ")) today; recovery re-weighted from the rest.")
+        if !baselineReady {
+            if usableDays > 0 {
+                notes.append("Heart rate variability and resting heart rate count once there are 14 days of watch data (\(usableDays)/14).")
+            }
+        } else if !missing.isEmpty {
+            notes.append("No \(missing.joined(separator: " or ")) today, so the other measures count more.")
         }
 
         return Assessment(status: .recommendation(advice), recovery: recovery, components: components, load: load,
@@ -207,9 +222,11 @@ public struct RecommendationEngine: Sendable {
             (c.kind.weight * abs(c.score - 50), describe(c))
         }
         if let ratio = load.ratio {
-            let what = ratio == load.activityRatio ? "active energy" : "strength load (minutes x effort)"
+            let what = ratio == load.activityRatio ? "activity" : "strength training"
             let impact = ratio > 1.5 ? 1000 : ratio > 1.3 ? 500 : abs(ratio - 1) * 50
-            candidates.append((impact, "Your 7-day \(what) is \(fmt(ratio, 2))x your 28-day average."))
+            let pct = (ratio - 1) * 100
+            let amount = abs(pct) < 5 ? "about the same as usual" : "\(fmt(abs(pct), 0))% \(pct > 0 ? "more" : "less") than usual"
+            candidates.append((impact, "Your \(what) over the last 7 days was \(amount)."))
         }
         return candidates.sorted { $0.impact > $1.impact }.prefix(2).map(\.text)
     }
@@ -218,12 +235,24 @@ public struct RecommendationEngine: Sendable {
         switch c.kind {
         case .sleep:
             return "You slept \(fmt(c.value, 1)) h, \(fmt(c.value / sleepTargetHours * 100, 0))% of your \(fmt(sleepTargetHours, 1)) h target."
+        case .feel:
+            let word = c.score >= 80 ? "great" : c.score >= 60 ? "good" : c.score >= 40 ? "okay" : c.score >= 20 ? "tired" : "rough"
+            return "Your check-in says you feel \(word) today."
         case .hrv, .restingHR:
             let unit = c.kind == .hrv ? "ms" : "bpm"
             let m = c.baselineMean ?? 0, sd = c.baselineSD ?? 0
-            let sdText = sd > 0 ? ", \(fmt(abs(c.value - m) / sd, 1)) SD \(c.value >= m ? "above" : "below")" : ""
-            return "\(c.kind.rawValue) \(fmt(c.value, 0)) \(unit) vs your 28-day average of \(fmt(m, 0)) \(unit)\(sdText)."
+            let now = "\(c.kind.rawValue) is \(fmt(c.value, 0)) \(unit)"
+            guard sd > 0 else { return "\(now); your usual is \(fmt(m, 0)) \(unit)." }
+            let z = abs(c.value - m) / sd
+            if z < 0.5 { return "\(now), close to your usual \(fmt(m, 0)) \(unit)." }
+            let degree = z < 1 ? "a little" : z < 2 ? "clearly" : "far"
+            return "\(now), \(degree) \(c.value > m ? "higher" : "lower") than your usual \(fmt(m, 0)) \(unit)."
         }
+    }
+
+    /// Check-in answers, each 1-5, as a 0-100 score. Soreness counts against you.
+    public static func feelScore(sleepQuality: Int, energy: Int, soreness: Int) -> Double {
+        clamp(Double((sleepQuality - 1) + (energy - 1) + (5 - soreness)) / 12 * 100)
     }
 
     private func index(_ days: [DayMetrics]) -> [Date: DayMetrics] {
@@ -241,3 +270,4 @@ func standardDeviation(_ xs: [Double], mean m: Double) -> Double {
     return (xs.reduce(0) { $0 + ($1 - m) * ($1 - m) } / Double(xs.count - 1)).squareRoot()
 }
 func fmt(_ x: Double, _ digits: Int) -> String { String(format: "%.\(digits)f", x) }
+extension String { var lowercasedFirst: String { prefix(1).lowercased() + dropFirst() } }

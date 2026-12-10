@@ -1,3 +1,4 @@
+import SwiftData
 import SwiftUI
 import StrainCore
 
@@ -7,9 +8,12 @@ struct TodayView: View {
     @AppStorage(Prefs.sleepTarget) private var sleepTarget = 8.5
     @AppStorage(Prefs.sickDay) private var sickDay = ""
     @AppStorage(Prefs.sampleData) private var sampleData = false
-    /// Strength load per day and first log day, supplied by the exercise log.
+    @AppStorage(Prefs.hasWatch) private var hasWatch = true
+    @Query private var checkIns: [CheckIn]
+    /// Strength load per day, first log day and check-ins, supplied by the app's log.
     var strength: StrengthInput = .none
     @State private var detail: TodayDetail?
+    @State private var checkingIn = false
 
     private var calendar: Calendar { .autoupdatingCurrent }
     private var today: Date { calendar.startOfDay(for: .now) }
@@ -26,9 +30,10 @@ struct TodayView: View {
                 if let message = health.errorMessage {
                     Card { Label(message, systemImage: "exclamationmark.octagon").foregroundStyle(Theme.low) }
                 }
-                if let snapshot = health.snapshot {
+                if let snapshot {
                     let a = assess(snapshot)
                     open(.recovery) { RecommendationCard(assessment: a, tappable: true) }
+                    CheckInCard(checkIn: checkIns.first { $0.day == calendar.dayKey() }) { checkingIn = true }
                     sickCard
                     open(.recovery) { ComponentRings(components: a.components, tappable: true) }
                     open(.load) { LoadCard(load: a.load, tappable: true) }
@@ -51,8 +56,9 @@ struct TodayView: View {
             }
             .navigationTitle("Today")
             .refreshable { await health.refresh(useSampleData: sampleData) }
+            .sheet(isPresented: $checkingIn) { CheckInView(day: .now) }
             .sheet(item: $detail) { d in
-                if let s = health.snapshot {
+                if let s = snapshot {
                     switch d {
                     case .metric(let m): MetricDetailView(metric: m, snapshot: s, sleepTarget: sleepTarget, range: 28)
                     case .recovery: RecoveryDetailView(assessment: assess(s), sleepTarget: sleepTarget)
@@ -64,6 +70,12 @@ struct TodayView: View {
     }
 
     /// Makes a card tappable; it opens the given detail sheet.
+    /// Apple Health plus check-ins. Without Health (or before it loads) Today still works from check-ins alone.
+    private var snapshot: HealthSnapshot? {
+        guard let s = health.snapshot ?? (health.isLoading ? nil : .empty) else { return nil }
+        return strength.applied(to: s)
+    }
+
     private func open<Label: View>(_ d: TodayDetail, @ViewBuilder _ label: () -> Label) -> some View {
         Button { detail = d } label: { label() }
             .buttonStyle(CardButtonStyle())
@@ -81,7 +93,9 @@ struct TodayView: View {
     }
 
     private func assess(_ snapshot: HealthSnapshot) -> Assessment {
-        let days = strength.merged(into: snapshot.days, calendar: calendar)
+        var load = strength
+        load.feelByDay = [:]; load.typedSleepByDay = [:]   // already applied to the snapshot
+        let days = load.merged(into: snapshot.days, calendar: calendar)
         return RecommendationEngine(calendar: calendar, sleepTargetHours: sleepTarget)
             .assess(today: .now, days: days, firstLogDay: strength.firstLogDay, sickOrInjured: isSick.wrappedValue)
     }
@@ -125,8 +139,8 @@ struct RecommendationCard: View {
                 .frame(maxWidth: .infinity)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(accessibilityText)
-            if case .buildingBaseline = assessment.status {
-                Text("Strain needs 14 of the previous 28 days with at least two of sleep, resting heart rate and HRV before it recommends anything.")
+            if case .buildingBaseline(let days) = assessment.status {
+                Text("To get advice today, do the check-in below and add last night's sleep. With an Apple Watch, heart measures join after 14 days (\(days) so far).")
                     .font(.subheadline).foregroundStyle(.secondary)
             }
             ForEach(assessment.reasons, id: \.self) { reason in
@@ -192,7 +206,7 @@ struct RecommendationCard: View {
     }
 }
 
-/// Three small rings: HRV, resting HR and sleep, each scored 0–100.
+/// Small rings for each part of recovery, each scored 0–100.
 struct ComponentRings: View {
     let components: [ComponentScore]
     var tappable = false
@@ -209,7 +223,7 @@ struct ComponentRings: View {
                         Ring(progress: c.map { $0.score / 100 }, color: kind.color, lineWidth: 8) {
                             Image(systemName: kind.symbol).font(.title3).foregroundStyle(kind.color)
                         }
-                        .frame(width: 72, height: 72)
+                        .frame(width: 64, height: 64)
                         Text(kind.shortName).font(.caption.weight(.semibold))
                         Caption(c.map { scoreWord($0.score) } ?? "No data")
                     }
@@ -245,7 +259,7 @@ struct LoadCard: View {
                     .font(.headline)
                     .foregroundStyle(state.color)
                     .frame(maxWidth: .infinity)
-                Caption("\(ratio.formatted(.number.precision(.fractionLength(2))))× usual · from \(source)")
+                Caption("Last 7 days: \(loadChangeText(ratio)) · from \(source)")
                     .frame(maxWidth: .infinity)
             } else {
                 Label("No load data yet", systemImage: "circle.dashed").font(.headline)
@@ -314,17 +328,33 @@ struct MetricCard: View {
     }
 }
 
-/// Strength log input for the engine. Built from SwiftData sessions.
+/// What the app's own log adds to Apple Health: strength load per day, check-in scores and typed sleep.
 struct StrengthInput {
     var loadByDay: [Date: Double]
     var firstLogDay: Date?
+    var feelByDay: [Date: Double] = [:]
+    var typedSleepByDay: [Date: Double] = [:]
     static let none = StrengthInput(loadByDay: [:], firstLogDay: nil)
 
     func merged(into days: [Date: DayMetrics], calendar: Calendar) -> [DayMetrics] {
-        var all = days
+        var all = applied(to: days)
         for (day, load) in loadByDay {
             all[day, default: DayMetrics(day: day)].strengthLoad = load
         }
         return Array(all.values)
+    }
+
+    /// Check-ins added to Health days. Typed sleep only fills nights Apple Health has no sleep for.
+    func applied(to days: [Date: DayMetrics]) -> [Date: DayMetrics] {
+        var all = days
+        for (day, f) in feelByDay { all[day, default: DayMetrics(day: day)].feel = f }
+        for (day, h) in typedSleepByDay where all[day]?.sleepHours == nil { all[day, default: DayMetrics(day: day)].sleepHours = h }
+        return all
+    }
+
+    func applied(to s: HealthSnapshot) -> HealthSnapshot {
+        var out = s
+        out.days = applied(to: s.days)
+        return out
     }
 }

@@ -45,7 +45,7 @@ private let goodDay = DayMetrics(day: today, hrvMs: 70, restingHR: 53, sleepHour
     let ratio = try #require(a.load.ratio)
     #expect(ratio > 1.3 && ratio <= 1.5)
     #expect(a.advice == .keepSteady)
-    #expect(a.reasons.first!.contains("active energy"))
+    #expect(a.reasons.first!.hasPrefix("Your activity over the last 7 days was"))
 }
 
 @Test func loadAbove1_5AlwaysDoesLess() {
@@ -60,7 +60,7 @@ private let goodDay = DayMetrics(day: today, hrvMs: 70, restingHR: 53, sleepHour
     let a = engine.assess(today: today, days: days, firstLogDay: nil, sickOrInjured: false)
     #expect(a.load.ratio == nil)
     #expect(a.advice == .doMore)
-    #expect(a.notes.contains { $0.contains("recovery alone") })
+    #expect(a.notes.contains { $0.contains("recovery only") })
 }
 
 @Test func missingHRVReweightsOthers() {
@@ -111,4 +111,37 @@ private let goodDay = DayMetrics(day: today, hrvMs: 70, restingHR: 53, sleepHour
     // 7-day: 400/7. 20-day span: (400 + 7*60)/20 = 41.
     #expect(abs(r.strengthRatio! - (400.0 / 7) / 41) < 1e-9)
     #expect(engine.loadResult(endingBefore: today, days: logs, firstLogDay: day(-13)).strengthRatio == nil)
+}
+
+@Test func noWatchSleepAndCheckInGiveAdviceOnDayOne() {
+    let feel = RecommendationEngine.feelScore(sleepQuality: 5, energy: 4, soreness: 1)   // 11/12
+    let t = DayMetrics(day: today, sleepHours: 8.5, feel: feel)
+    let a = engine.assess(today: today, days: [t], firstLogDay: nil, sickOrInjured: false)
+    #expect(a.advice == .doMore)
+    #expect(a.components.map(\.kind) == [.sleep, .feel])
+    #expect(a.notes == ["No training history yet, so this is based on recovery only."])
+}
+
+@Test func checkInAloneIsNotEnough() {
+    let a = engine.assess(today: today, days: [DayMetrics(day: today, feel: 90)], firstLogDay: nil, sickOrInjured: false)
+    #expect(a.status == .buildingBaseline(days: 0))
+}
+
+@Test func watchMeasuresWaitForTheirBaseline() {
+    let t = DayMetrics(day: today, hrvMs: 70, restingHR: 53, sleepHours: 8.5, feel: 50)
+    let a = engine.assess(today: today, days: baseline(count: 5) + [t], firstLogDay: nil, sickOrInjured: false)
+    #expect(a.components.map(\.kind) == [.sleep, .feel])
+    #expect(a.notes.contains { $0.contains("(5/14)") })
+}
+
+@Test func feelScoreRange() {
+    #expect(RecommendationEngine.feelScore(sleepQuality: 1, energy: 1, soreness: 5) == 0)
+    #expect(RecommendationEngine.feelScore(sleepQuality: 5, energy: 5, soreness: 1) == 100)
+    #expect(RecommendationEngine.feelScore(sleepQuality: 3, energy: 3, soreness: 3) == 50)
+}
+
+@Test func reasonsUsePlainWords() {
+    let a = engine.assess(today: today, days: baseline() + [goodDay], firstLogDay: nil, sickOrInjured: false)
+    #expect(a.reasons.allSatisfy { !$0.contains("SD") && !$0.contains("x your") })
+    #expect(a.reasons.contains { $0.hasPrefix("Heart rate variability is 70 ms, far higher than your usual 55 ms") })
 }

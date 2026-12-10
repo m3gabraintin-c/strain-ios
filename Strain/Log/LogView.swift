@@ -11,6 +11,7 @@ struct LogView: View {
     @State private var reps = 10
     @State private var weight = 0.0
     @State private var note = ""
+    @AppStorage(Prefs.weightUnit) private var unitRaw = WeightUnit.current.rawValue   // redraws when the unit changes
 
     private var calendar: Calendar { .autoupdatingCurrent }
     private var selected: Exercise? { exercises.first { $0.id == selectedID } }
@@ -51,8 +52,8 @@ struct LogView: View {
                                 Text("\(reps)").font(.title2.bold()).monospacedDigit().foregroundStyle(.primary)
                             }
                         }
-                        WeightField(title: ex.kind == .bodyweight ? "Added kg" : (ex.perArm ? "kg per arm" : "kg"),
-                                    weight: $weight)
+                        WeightField(title: ex.kind == .bodyweight ? "Added weight" : (ex.perArm ? "Weight per arm" : "Weight"),
+                                    weightKg: $weight)
                         TextField("Note (optional)", text: $note)
                     } header: {
                         Text("New set")
@@ -127,30 +128,35 @@ struct LogView: View {
     }
 }
 
+/// Weight entry in the chosen unit; the binding is always kg.
 struct WeightField: View {
     let title: String
-    @Binding var weight: Double
+    @Binding var weightKg: Double
+    @AppStorage(Prefs.weightUnit) private var unitRaw = WeightUnit.current.rawValue
 
     var body: some View {
+        let unit = WeightUnit(rawValue: unitRaw) ?? .kg
+        let shown = Binding(get: { (unit.value(weightKg) * 100).rounded() / 100 }, set: { weightKg = unit.kg($0) })
         HStack {
-            Text(title)
+            Text("\(title) (\(unit.rawValue))")
             Spacer()
-            TextField("0", value: $weight, format: .number.precision(.fractionLength(0...2)))
+            TextField("0", value: shown, format: .number.precision(.fractionLength(0...2)))
                 .keyboardType(.decimalPad)
                 .multilineTextAlignment(.trailing)
-                .frame(maxWidth: 90)
-                .accessibilityLabel(title)
-            Stepper(title, value: $weight, in: 0...1000, step: 0.5).labelsHidden()
+                .frame(minWidth: 60, maxWidth: 90)
+                .accessibilityLabel("\(title) in \(unit == .kg ? "kilograms" : "pounds")")
+            Stepper(title, value: shown, in: 0...(unit.value(1000)), step: unit.step).labelsHidden()
         }
     }
 }
 
-/// Duration, effort and the sets of one session, with edit and confirmed delete.
+/// Duration, effort and the sets of one session, with edit and delete (undoable).
 struct SessionDetails: View {
     @Environment(\.modelContext) private var context
+    @Environment(UndoCenter.self) private var undo
     @Bindable var session: TrainingSession
     @State private var editing: ExerciseSet?
-    @State private var pendingDelete: ExerciseSet?
+    @AppStorage(Prefs.weightUnit) private var unitRaw = WeightUnit.current.rawValue
 
     var body: some View {
         HStack {
@@ -174,20 +180,11 @@ struct SessionDetails: View {
             Button { editing = set } label: { SetRow(set: set) }
                 .tint(.primary)
                 .swipeActions {
-                    Button("Delete", systemImage: "trash", role: .destructive) { pendingDelete = set }
+                    Button("Delete", systemImage: "trash", role: .destructive) { set.deleteWithUndo(context, undo) }
                 }
+                .accessibilityAction(named: "Delete") { set.deleteWithUndo(context, undo) }
         }
         .sheet(item: $editing) { SetEditor(set: $0) }
-        .confirmationDialog("Delete this set?", isPresented: Binding(get: { pendingDelete != nil },
-                                                                      set: { if !$0 { pendingDelete = nil } }),
-                            titleVisibility: .visible, presenting: pendingDelete) { set in
-            Button("Delete set", role: .destructive) {
-                context.delete(set)
-                try? context.save()
-            }
-        } message: { set in
-            Text("\(set.exercise?.name ?? "Set"): \(set.reps) reps, \(set.weightText). This can't be undone.")
-        }
     }
 }
 
@@ -207,16 +204,19 @@ struct SetRow: View {
 struct SetEditor: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var context
+    @Environment(UndoCenter.self) private var undo
     @Bindable var set: ExerciseSet
-    @State private var confirmDelete = false
 
     var body: some View {
         NavigationStack {
             Form {
                 Stepper(value: $set.reps, in: 0...1000) { LabeledContent("Reps", value: "\(set.reps)") }
-                WeightField(title: set.exercise?.kind == .bodyweight ? "Added kg" : "kg", weight: $set.weightKg)
+                WeightField(title: set.exercise?.kind == .bodyweight ? "Added weight" : "Weight", weightKg: $set.weightKg)
                 TextField("Note (optional)", text: $set.note)
-                Button("Delete set", role: .destructive) { confirmDelete = true }
+                Button("Delete set", role: .destructive) {
+                    dismiss()
+                    set.deleteWithUndo(context, undo)
+                }
             }
             .navigationTitle(set.exercise?.name ?? "Set")
             .toolbar {
@@ -224,13 +224,6 @@ struct SetEditor: View {
                     Button("Done") { try? context.save(); dismiss() }
                 }
             }
-            .confirmationDialog("Delete this set?", isPresented: $confirmDelete, titleVisibility: .visible) {
-                Button("Delete set", role: .destructive) {
-                    context.delete(set)
-                    try? context.save()
-                    dismiss()
-                }
-            } message: { Text("This can't be undone.") }
         }
     }
 }
