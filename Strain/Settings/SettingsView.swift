@@ -19,11 +19,19 @@ struct SettingsView: View {
             Form {
                 Section("Recovery") {
                     Stepper(value: $sleepTarget, in: 5...12, step: 0.25) {
-                        LabeledContent("Sleep target", value: formatted(sleepTarget, 2, "h"))
+                        HStack(spacing: 12) {
+                            IconChip(symbol: "moon.zzz.fill", color: Theme.sleep)
+                            LabeledContent("Sleep target", value: formatted(sleepTarget, 2, "h"))
+                        }
                     }
                 }
                 Section("Exercises") {
-                    NavigationLink("Manage exercises") { ExercisesView() }
+                    NavigationLink { ExercisesView() } label: {
+                        HStack(spacing: 12) {
+                            IconChip(symbol: "dumbbell.fill", color: Theme.strength)
+                            Text("Manage exercises")
+                        }
+                    }
                 }
                 Section {
                     Button("Export full backup (JSON)", systemImage: "square.and.arrow.up") { export(json: true) }
@@ -44,7 +52,12 @@ struct SettingsView: View {
                 }
                 #endif
                 Section {
-                    NavigationLink("How this works") { HowItWorksView() }
+                    NavigationLink { HowItWorksView() } label: {
+                        HStack(spacing: 12) {
+                            IconChip(symbol: "questionmark.circle.fill", color: .secondary)
+                            Text("How this works")
+                        }
+                    }
                 }
             }
             .navigationTitle("Settings")

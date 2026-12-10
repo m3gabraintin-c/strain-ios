@@ -34,12 +34,13 @@ struct RootView: View {
     var body: some View {
         let strength = StrengthInput(sessions: sessions, calendar: .autoupdatingCurrent)
         TabView {
-            Tab("Today", systemImage: "gauge.with.needle") { TodayView(strength: strength) }
+            Tab("Today", systemImage: "circle.circle") { TodayView(strength: strength) }
             Tab("Log", systemImage: "square.and.pencil") { LogView() }
-            Tab("Progress", systemImage: "trophy") { ProgressScreen() }
+            Tab("Progress", systemImage: "trophy.fill") { ProgressScreen() }
             Tab("Trends", systemImage: "chart.xyaxis.line") { TrendsView(strength: strength) }
             Tab("Settings", systemImage: "gearshape") { SettingsView() }
         }
+        .tint(Theme.load)
         .onChange(of: scenePhase, initial: true) { _, phase in
             if phase == .active { Task { await health.refresh(useSampleData: sampleData) } }
         }

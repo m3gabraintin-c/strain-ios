@@ -3,6 +3,7 @@ import StrainCore
 
 struct TodayView: View {
     @Environment(HealthModel.self) private var health
+    @Environment(\.dynamicTypeSize) private var typeSize
     @AppStorage(Prefs.sleepTarget) private var sleepTarget = 8.5
     @AppStorage(Prefs.sickDay) private var sickDay = ""
     @AppStorage(Prefs.sampleData) private var sampleData = false
@@ -19,50 +20,46 @@ struct TodayView: View {
 
     var body: some View {
         NavigationStack {
-            List {
-                if health.snapshot?.isSample == true { SampleBanner().listRowInsets(EdgeInsets()) }
+            CardPage {
+                if health.snapshot?.isSample == true { SampleBanner() }
                 if let message = health.errorMessage {
-                    Label(message, systemImage: "exclamationmark.octagon").foregroundStyle(.red)
-                }
-                Section {
-                    if let snapshot = health.snapshot {
-                        RecommendationCard(assessment: assess(snapshot))
-                    } else if health.isLoading {
-                        ProgressView("Reading Apple Health…")
-                    }
-                    Toggle(isOn: isSick) {
-                        Label("I'm sick, sore or injured", systemImage: "cross.case")
-                    }
-                } footer: {
-                    Text("Turns back off tomorrow.")
+                    Card { Label(message, systemImage: "exclamationmark.octagon").foregroundStyle(Theme.low) }
                 }
                 if let snapshot = health.snapshot {
                     let a = assess(snapshot)
-                    Section("Recovery") {
-                        LabeledContent("Recovery score") {
-                            Text(a.recovery.map { "\(Int($0.rounded())) / 100" } ?? "—").bold()
-                        }
-                        ForEach(a.components, id: \.kind) { c in
-                            LabeledContent(c.kind.rawValue, value: "\(Int(c.score.rounded())) / 100")
-                        }
-                        if let ratio = a.load.ratio {
-                            LabeledContent("Load ratio", value: ratio.formatted(.number.precision(.fractionLength(2))) + "x")
+                    RecommendationCard(assessment: a)
+                    sickCard
+                    ComponentRings(components: a.components)
+                    LoadCard(load: a.load)
+                    metricGrid(snapshot)
+                } else {
+                    if health.isLoading {
+                        Card { ProgressView("Reading Apple Health…").frame(maxWidth: .infinity) }
+                    }
+                    sickCard
+                }
+                NavigationLink { HowItWorksView() } label: {
+                    Card {
+                        HStack {
+                            CardHeader(title: "How this works", symbol: "questionmark.circle.fill", color: .secondary)
+                            Image(systemName: "chevron.right").foregroundStyle(.tertiary)
                         }
                     }
-                    Section("Against your 28-day baseline") {
-                        metricRow(snapshot, "Sleep last night", \.sleepHours, 1, "h", what: "sleep",
-                                  extra: "target \(formatted(sleepTarget, 1, "h"))")
-                        metricRow(snapshot, "Resting heart rate", \.restingHR, 0, "bpm", what: "resting heart rate")
-                        metricRow(snapshot, "HRV (SDNN)", \.hrvMs, 0, "ms", what: "HRV")
-                        metricRow(snapshot, "Active energy so far", \.activeEnergyKcal, 0, "kcal", what: "active energy")
-                    }
                 }
-                Section {
-                    NavigationLink("How this works") { HowItWorksView() }
-                }
+                .buttonStyle(.plain)
             }
             .navigationTitle("Today")
             .refreshable { await health.refresh(useSampleData: sampleData) }
+        }
+    }
+
+    private var sickCard: some View {
+        Card {
+            Toggle(isOn: isSick) {
+                Label("I'm sick, sore or injured", systemImage: "cross.case.fill")
+            }
+            .tint(Theme.rest)
+            Caption("Turns back off tomorrow.")
         }
     }
 
@@ -73,52 +70,48 @@ struct TodayView: View {
     }
 
     @ViewBuilder
-    private func metricRow(_ s: HealthSnapshot, _ title: String, _ kp: KeyPath<DayMetrics, Double?>,
-                           _ digits: Int, _ unit: String, what: String, extra: String? = nil) -> some View {
-        if !s.hasAny(kp) {
-            VStack(alignment: .leading) {
-                Text(title).font(.headline)
-                NoDataHelp(what: what)
-            }
+    private func metricGrid(_ s: HealthSnapshot) -> some View {
+        let sleep = MetricCard(snapshot: s, title: "Sleep", symbol: "moon.zzz.fill", color: Theme.sleep,
+                               keyPath: \.sleepHours, digits: 1, unit: "h", what: "sleep", polarity: .higherBetter,
+                               extra: "target \(formatted(sleepTarget, 1, "h"))")
+        let rhr = MetricCard(snapshot: s, title: "Resting HR", symbol: "heart.fill", color: Theme.heart,
+                             keyPath: \.restingHR, digits: 0, unit: "bpm", what: "resting heart rate", polarity: .lowerBetter)
+        let hrv = MetricCard(snapshot: s, title: "HRV", symbol: "waveform.path.ecg", color: Theme.hrv,
+                             keyPath: \.hrvMs, digits: 0, unit: "ms", what: "HRV", polarity: .higherBetter)
+        // Today's energy is a partial day, so it gets no above/below judgement.
+        let energy = MetricCard(snapshot: s, title: "Energy", symbol: "flame.fill", color: Theme.energy,
+                                keyPath: \.activeEnergyKcal, digits: 0, unit: "kcal", what: "active energy",
+                                polarity: .neutral, bars: true, partialToday: true)
+        if typeSize.isAccessibilitySize {
+            sleep; rhr; hrv; energy
         } else {
-            let todayValue = s.days[today]?[keyPath: kp]
-            let base = (1...28).compactMap { s.days[calendar.date(byAdding: .day, value: -$0, to: today)!]?[keyPath: kp] }
-            let mean = base.isEmpty ? nil : base.reduce(0, +) / Double(base.count)
-            VStack(alignment: .leading, spacing: 2) {
-                LabeledContent(title) {
-                    Text(todayValue == nil ? "No data today" : formatted(todayValue, digits, unit)).bold()
-                }
-                Text(["28-day average \(formatted(mean, digits, unit))", extra].compactMap { $0 }.joined(separator: " · "))
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+            // Grid keeps both cards in a row the same height.
+            Grid(horizontalSpacing: 16, verticalSpacing: 16) {
+                GridRow { sleep; rhr }
+                GridRow { hrv; energy }
             }
-            .accessibilityElement(children: .combine)
         }
     }
 }
 
+/// Hero: one big ring with the advice in the middle, then the two biggest reasons.
 struct RecommendationCard: View {
     let assessment: Assessment
+    @ScaledMetric(relativeTo: .title) private var ringSize: CGFloat = 200
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            switch assessment.status {
-            case .recommendation(let advice):
-                Label(advice.rawValue, systemImage: advice.symbol)
-                    .font(.largeTitle.bold())
-                    .foregroundStyle(advice.tint)
-                    .accessibilityLabel("Recommendation: \(advice.rawValue)")
-            case .buildingBaseline(let days):
-                Label("Building your baseline (\(days)/14 days)", systemImage: "hourglass")
-                    .font(.title2.bold())
+        Card(padding: 20) {
+            ring
+                .frame(width: min(ringSize, 320), height: min(ringSize, 320))
+                .frame(maxWidth: .infinity)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(accessibilityText)
+            if case .buildingBaseline = assessment.status {
                 Text("Strain needs 14 of the previous 28 days with at least two of sleep, resting heart rate and HRV before it recommends anything.")
                     .font(.subheadline).foregroundStyle(.secondary)
-            case .notEnoughData:
-                Label("Not enough data today", systemImage: "questionmark.circle")
-                    .font(.title2.bold())
             }
             ForEach(assessment.reasons, id: \.self) { reason in
-                Label(reason, systemImage: "chevron.right.circle")
+                Label(reason, systemImage: "arrow.turn.down.right")
                     .font(.subheadline)
             }
             ForEach(assessment.notes, id: \.self) { note in
@@ -127,7 +120,170 @@ struct RecommendationCard: View {
                     .foregroundStyle(.secondary)
             }
         }
-        .padding(.vertical, 6)
+    }
+
+    @ViewBuilder private var ring: some View {
+        switch assessment.status {
+        case .recommendation(let advice):
+            let color = advice == .rest ? Theme.rest : assessment.recovery.map(Theme.band) ?? advice.tint
+            Ring(progress: assessment.recovery.map { $0 / 100 } ?? 1, color: color, lineWidth: 18) {
+                centerText(symbol: advice.symbol, title: advice.rawValue, color: advice.tint,
+                           detail: assessment.recovery.map { "Recovery \(Int($0.rounded()))" })
+            }
+        case .buildingBaseline(let days):
+            Ring(progress: Double(days) / 14, color: Theme.sleep, lineWidth: 18) {
+                centerText(symbol: "hourglass", title: "Building your baseline", color: Theme.sleep,
+                           detail: "\(days)/14 days")
+            }
+        case .notEnoughData:
+            Ring(progress: nil, color: .secondary, lineWidth: 18) {
+                centerText(symbol: "questionmark.circle", title: "Not enough data today", color: .secondary, detail: nil)
+            }
+        }
+    }
+
+    private func centerText(symbol: String, title: String, color: Color, detail: String?) -> some View {
+        VStack(spacing: 4) {
+            Image(systemName: symbol).font(.title).foregroundStyle(color)
+            Text(title).font(.title2.bold()).multilineTextAlignment(.center)
+            if let detail { Caption(detail) }
+        }
+        .lineLimit(2)
+        .minimumScaleFactor(0.6)
+        .padding(28)
+    }
+
+    private var accessibilityText: String {
+        switch assessment.status {
+        case .recommendation(let advice):
+            "Recommendation: \(advice.rawValue)" + (assessment.recovery.map { ". Recovery \(Int($0.rounded())) out of 100" } ?? "")
+        case .buildingBaseline(let days): "Building your baseline (\(days)/14 days)"
+        case .notEnoughData: "Not enough data today"
+        }
+    }
+}
+
+/// Three small rings: HRV, resting HR and sleep, each scored 0–100.
+struct ComponentRings: View {
+    let components: [ComponentScore]
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        Card {
+            CardHeader(title: "Recovery", symbol: "bolt.heart.fill", color: Theme.recovery)
+            let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 16)) : AnyLayout(HStackLayout(alignment: .top))
+            layout {
+                ForEach(RecoveryKind.allCases, id: \.self) { kind in
+                    let c = components.first { $0.kind == kind }
+                    VStack(spacing: 6) {
+                        Ring(progress: c.map { $0.score / 100 }, color: kind.color, lineWidth: 8) {
+                            Image(systemName: kind.symbol).font(.title3).foregroundStyle(kind.color)
+                        }
+                        .frame(width: 72, height: 72)
+                        Text(kind.shortName).font(.caption.weight(.semibold))
+                        Caption(c.map { scoreWord($0.score) } ?? "No data")
+                    }
+                    .frame(maxWidth: .infinity)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(c.map { "\(kind.rawValue): \(scoreWord($0.score)), \(Int($0.score.rounded())) out of 100" }
+                                        ?? "\(kind.rawValue): no data today")
+                }
+            }
+        }
+    }
+
+    private func scoreWord(_ s: Double) -> String {
+        (s >= 67 ? "Strong" : s >= 34 ? "Fair" : "Low") + " · \(Int(s.rounded()))"
+    }
+}
+
+/// Load ratio as a zoned half gauge.
+struct LoadCard: View {
+    let load: LoadResult
+
+    var body: some View {
+        Card {
+            CardHeader(title: "Training load", symbol: "flame.fill", color: Theme.load,
+                       trailing: "last 7 days vs 4 weeks")
+            if let ratio = load.ratio {
+                let state = LoadGauge.state(ratio)
+                LoadGauge(ratio: ratio)
+                    .frame(maxWidth: 240)
+                    .frame(maxWidth: .infinity)
+                Label(state.text, systemImage: state.symbol)
+                    .font(.headline)
+                    .foregroundStyle(state.color)
+                    .frame(maxWidth: .infinity)
+                Caption("\(ratio.formatted(.number.precision(.fractionLength(2))))× usual · from \(source)")
+                    .frame(maxWidth: .infinity)
+            } else {
+                Label("No load data yet", systemImage: "circle.dashed").font(.headline)
+                Caption("Needs active energy data or 14 days of strength log history.")
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private var source: String {
+        guard let s = load.strengthRatio else { return "activity" }
+        guard let a = load.activityRatio else { return "strength log" }
+        return s > a ? "strength log" : "activity"
+    }
+}
+
+/// Last 14 days as a sparkline with the usual range shaded; numbers small underneath.
+struct MetricCard: View {
+    let snapshot: HealthSnapshot
+    let title: String
+    let symbol: String
+    let color: Color
+    let keyPath: KeyPath<DayMetrics, Double?>
+    let digits: Int
+    let unit: String
+    let what: String
+    let polarity: Polarity
+    var extra: String? = nil
+    var bars = false
+    var partialToday = false
+
+    private var calendar: Calendar { .autoupdatingCurrent }
+
+    var body: some View {
+        let today = calendar.startOfDay(for: .now)
+        let value = snapshot.days[today]?[keyPath: keyPath]
+        let baseline = Baseline((1...28).compactMap {
+            snapshot.days[calendar.date(byAdding: .day, value: -$0, to: today)!]?[keyPath: keyPath]
+        })
+        let points = (0..<14).reversed().compactMap { i -> (Date, Double)? in
+            let d = calendar.date(byAdding: .day, value: -i, to: today)!
+            return snapshot.days[d]?[keyPath: keyPath].map { (d, $0) }
+        }
+        Card {
+            CardHeader(title: title, symbol: symbol, color: color)
+                .lineLimit(1)
+            if !snapshot.hasAny(keyPath) {
+                NoDataHelp(what: what)
+            } else {
+                Sparkline(points: points, color: color, bars: bars, band: bars ? nil : baseline)
+                    .frame(height: 56)
+                    .accessibilityHidden(true)
+                if let value {
+                    if partialToday {
+                        Label("So far today", systemImage: "clock").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                    } else if let baseline {
+                        DeltaChip(direction: baseline.direction(of: value), polarity: polarity)
+                    }
+                } else {
+                    Label("No data today", systemImage: "minus.circle").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                }
+                Caption([value.map { formatted($0, digits, unit) },
+                         baseline.map { "usual \(formatted($0.mean, digits, unit))" }, extra]
+                    .compactMap { $0 }.joined(separator: " · "))
+            }
+            Spacer(minLength: 0)
+        }
+        .frame(maxHeight: .infinity)
+        .accessibilityElement(children: .combine)
     }
 }
 

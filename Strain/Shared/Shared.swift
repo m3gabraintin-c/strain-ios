@@ -26,10 +26,10 @@ extension Advice {
     }
     var tint: Color {
         switch self {
-        case .doMore: .green
-        case .keepSteady: .accentColor
-        case .doLess: .orange
-        case .rest: .purple
+        case .doMore: Theme.good
+        case .keepSteady: Theme.okay
+        case .doLess: Theme.low
+        case .rest: Theme.rest
         }
     }
 }

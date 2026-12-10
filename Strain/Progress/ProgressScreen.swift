@@ -8,13 +8,17 @@ struct ProgressScreen: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            CardPage {
                 let used = exercises.filter { !$0.sets.isEmpty }
                 if used.isEmpty {
-                    Text("Log some sets and your progress shows up here.").foregroundStyle(.secondary)
+                    Card {
+                        CardHeader(title: "No progress yet", symbol: "chart.bar.fill", color: Theme.strength)
+                        Caption("Log some sets and your progress shows up here.")
+                    }
                 }
                 ForEach(used) { ex in
                     NavigationLink { ExerciseProgressView(exercise: ex) } label: { summary(ex) }
+                        .buttonStyle(.plain)
                 }
             }
             .navigationTitle("Progress")
@@ -24,48 +28,93 @@ struct ProgressScreen: View {
     private func summary(_ ex: Exercise) -> some View {
         let records = ex.records
         let best = ProgressMath.best(records, repsFirst: ex.kind == .bodyweight)
-        return VStack(alignment: .leading, spacing: 2) {
-            Text(ex.name + (ex.isArchived ? " (archived)" : "")).font(.headline)
-            Text("Best: \(best.map { ex.describe($0) } ?? "—") · \(records.reduce(0) { $0 + $1.reps }) total reps")
-                .font(.footnote).foregroundStyle(.secondary)
+        let weeks = ex.weeklyPoints(8)
+        return Card {
+            HStack {
+                CardHeader(title: ex.name + (ex.isArchived ? " (archived)" : ""), symbol: ex.symbol, color: Theme.strength)
+                Image(systemName: "chevron.right").foregroundStyle(.tertiary)
+            }
+            WeekBars(points: weeks, highlightLast: true)
+                .frame(height: 50)
+                .accessibilityHidden(true)
+            HStack {
+                if let best {
+                    Label(ex.describe(best), systemImage: "trophy.fill")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Theme.energy)
+                }
+                Spacer()
+                Caption("\(records.reduce(0) { $0 + $1.reps }) reps total")
+            }
         }
         .accessibilityElement(children: .combine)
+        .accessibilityHint("Shows details")
+    }
+}
+
+/// Weekly bars; the current week is brighter.
+struct WeekBars: View {
+    let points: [(week: Date, value: Double)]
+    var highlightLast = false
+    var showAxes = false
+
+    var body: some View {
+        Chart(Array(points.enumerated()), id: \.offset) { i, p in
+            BarMark(x: .value("Week", p.week, unit: .weekOfYear), y: .value("Value", p.value))
+                .foregroundStyle(LinearGradient(colors: [Theme.strength, Theme.load.opacity(0.6)], startPoint: .top, endPoint: .bottom))
+                .opacity(highlightLast && i < points.count - 1 ? 0.55 : 1)
+                .clipShape(.rect(cornerRadius: 4))
+        }
+        .chartXAxis(showAxes ? .automatic : .hidden)
+        .chartYAxis(showAxes ? .automatic : .hidden)
     }
 }
 
 struct ExerciseProgressView: View {
     let exercise: Exercise
-    private var calendar: Calendar { .autoupdatingCurrent }
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         let records = exercise.records
         let repsFirst = exercise.kind == .bodyweight
-        let weeks = weeklyPoints(records, repsOnly: repsFirst)
         let pbs = ProgressMath.personalBests(records, repsFirst: repsFirst)
-        List {
-            Section("Summary") {
-                LabeledContent("Best set", value: ProgressMath.best(records, repsFirst: repsFirst).map { exercise.describe($0) } ?? "—")
-                LabeledContent("Total reps", value: "\(records.reduce(0) { $0 + $1.reps })")
-                LabeledContent("Sets logged", value: "\(records.count)")
-            }
-            Section {
-                Chart(weeks, id: \.week) { p in
-                    BarMark(x: .value("Week", p.week, unit: .weekOfYear), y: .value(repsFirst ? "Reps" : "Volume", p.value))
-                        .foregroundStyle(Color.accentColor)
+        let best = ProgressMath.best(records, repsFirst: repsFirst)
+        CardPage {
+            Card(padding: 20) {
+                VStack(spacing: 8) {
+                    Image(systemName: "trophy.fill")
+                        .font(.system(size: 44))
+                        .foregroundStyle(LinearGradient(colors: [Theme.energy, Theme.load], startPoint: .top, endPoint: .bottom))
+                        .accessibilityHidden(true)
+                    Text(best.map { exercise.describe($0) } ?? "—").font(.title2.bold())
+                    Caption("Best set")
                 }
-                .frame(minHeight: 180)
-                .accessibilityLabel("Weekly \(repsFirst ? "reps" : "volume") for the last 12 weeks")
-            } header: {
-                Text(repsFirst ? "Weekly reps" : "Weekly volume (reps × kg\(exercise.perArm ? " per arm" : ""))")
-            } footer: {
-                Text("Last 12 weeks.")
+                .frame(maxWidth: .infinity)
+                .accessibilityElement(children: .combine)
             }
-            Section("Personal bests") {
+            let tiles = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 16)) : AnyLayout(HStackLayout(spacing: 16))
+            tiles {
+                stat("Total reps", "\(records.reduce(0) { $0 + $1.reps })", "repeat")
+                stat("Sets logged", "\(records.count)", "square.stack.3d.up.fill")
+            }
+            Card {
+                CardHeader(title: repsFirst ? "Weekly reps" : "Weekly volume", symbol: "chart.bar.fill", color: Theme.strength,
+                           trailing: "last 12 weeks")
+                WeekBars(points: exercise.weeklyPoints(12), highlightLast: true, showAxes: true)
+                    .frame(minHeight: 180)
+                    .accessibilityLabel("Weekly \(repsFirst ? "reps" : "volume") for the last 12 weeks")
+                if !repsFirst { Caption("Volume = reps × kg\(exercise.perArm ? " per arm" : ""). Current week is brightest.") }
+            }
+            Card {
+                CardHeader(title: "Personal bests", symbol: "trophy.fill", color: Theme.energy)
                 ForEach(Array(pbs.reversed().enumerated()), id: \.offset) { index, pb in
-                    HStack {
-                        Label(exercise.describe(pb), systemImage: index == 0 ? "trophy.fill" : "trophy")
+                    HStack(spacing: 12) {
+                        Image(systemName: index == 0 ? "trophy.fill" : "trophy")
+                            .foregroundStyle(index == 0 ? Theme.energy : .secondary)
+                            .frame(width: 24)
+                        Text(exercise.describe(pb)).font(index == 0 ? .body.weight(.semibold) : .body)
                         Spacer()
-                        Text(pb.date.formatted(date: .abbreviated, time: .omitted)).foregroundStyle(.secondary)
+                        Caption(pb.date.formatted(date: .abbreviated, time: .omitted))
                     }
                     .accessibilityElement(children: .combine)
                     .accessibilityLabel((index == 0 ? "Current best: " : "Earlier best: ") + exercise.describe(pb))
@@ -75,17 +124,29 @@ struct ExerciseProgressView: View {
         .navigationTitle(exercise.name)
     }
 
-    private func weeklyPoints(_ records: [SetRecord], repsOnly: Bool) -> [(week: Date, value: Double)] {
-        let totals = ProgressMath.weeklyVolume(records, repsOnly: repsOnly, calendar: calendar)
-        guard let thisWeek = calendar.dateInterval(of: .weekOfYear, for: .now)?.start else { return [] }
-        return (0..<12).reversed().map { i in
-            let w = calendar.date(byAdding: .weekOfYear, value: -i, to: thisWeek)!
-            return (w, totals[w] ?? 0)
+    private func stat(_ title: String, _ value: String, _ symbol: String) -> some View {
+        Card {
+            IconChip(symbol: symbol, color: Theme.strength)
+            Text(value).font(.title3.bold()).monospacedDigit()
+            Caption(title)
         }
+        .accessibilityElement(children: .combine)
     }
 }
 
 extension Exercise {
+    var symbol: String { kind == .bodyweight ? "figure.strengthtraining.functional" : "dumbbell.fill" }
+
+    /// Weekly totals (reps for bodyweight, reps × kg for weighted) for the last `count` weeks.
+    func weeklyPoints(_ count: Int, calendar: Calendar = .autoupdatingCurrent) -> [(week: Date, value: Double)] {
+        let totals = ProgressMath.weeklyVolume(records, repsOnly: kind == .bodyweight, calendar: calendar)
+        guard let thisWeek = calendar.dateInterval(of: .weekOfYear, for: .now)?.start else { return [] }
+        return (0..<count).reversed().map { i in
+            let w = calendar.date(byAdding: .weekOfYear, value: -i, to: thisWeek)!
+            return (w, totals[w] ?? 0)
+        }
+    }
+
     var records: [SetRecord] {
         sets.map { SetRecord(date: $0.createdAt, reps: $0.reps, weightKg: $0.weightKg) }
     }

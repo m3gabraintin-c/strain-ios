@@ -23,15 +23,33 @@ struct LogView: View {
                     if exercises.isEmpty {
                         Text("No active exercises. Add one in Settings.")
                     } else {
-                        Picker("Exercise", selection: $selectedID) {
-                            ForEach(exercises) { Text($0.name).tag(Optional($0.id)) }
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 8) {
+                                ForEach(exercises) { ex in
+                                    let on = ex.id == selectedID
+                                    Button { selectedID = ex.id } label: {
+                                        Label(ex.name, systemImage: ex.symbol)
+                                            .font(.subheadline.weight(.semibold))
+                                            .padding(.horizontal, 14)
+                                            .padding(.vertical, 9)
+                                            .foregroundStyle(on ? Color.white : Color.primary)
+                                            .background(on ? Theme.strength : Theme.strength.opacity(0.14), in: .capsule)
+                                    }
+                                    .buttonStyle(.plain)
+                                    .accessibilityAddTraits(on ? .isSelected : [])
+                                }
+                            }
+                            .padding(.vertical, 4)
                         }
+                        .listRowInsets(EdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 12))
                     }
                 }
                 if let ex = selected {
                     Section {
                         Stepper(value: $reps, in: 0...1000) {
-                            LabeledContent("Reps", value: "\(reps)")
+                            LabeledContent("Reps") {
+                                Text("\(reps)").font(.title2.bold()).monospacedDigit().foregroundStyle(.primary)
+                            }
                         }
                         WeightField(title: ex.kind == .bodyweight ? "Added kg" : (ex.perArm ? "kg per arm" : "kg"),
                                     weight: $weight)
@@ -85,6 +103,8 @@ struct LogView: View {
                 .buttonStyle(.borderedProminent)
             }
             .controlSize(.large)
+            .buttonBorderShape(.capsule)
+            .tint(Theme.strength)
             .padding()
             .background(.bar)
         }
