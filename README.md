@@ -61,8 +61,14 @@ xcodebuild -scheme Strain -destination 'platform=iOS Simulator,name=iPhone 17' t
 ## 4. Set up signing with your free Apple Account
 
 1. Xcode > **Settings… > Accounts**. Click **+**, choose **Apple Account**, and sign in. A "(Personal Team)" appears under your name.
-2. Find your Team ID: sign in at [developer.apple.com/account](https://developer.apple.com/account) with the same Apple Account and look under **Membership details** for the 10-character **Team ID**. (If the page asks you to accept the free Apple Developer Agreement, Xcode may need that before it can sign apps.)
-3. Open `Config/Local.xcconfig` in any text editor and set:
+2. Find your **Personal Team** ID. In Terminal:
+   ```bash
+   defaults read com.apple.dt.Xcode IDEProvisioningTeamByIdentifier | grep -E 'teamID|teamType'
+   ```
+   Use the 10-character `teamID` next to `teamType = "Personal Team"`.
+   - If nothing prints, the account isn't fully signed in: in Xcode > Settings > Accounts, fix any warning on your account (sign in again, or remove it with **−** and add it back) until "(Personal Team)" shows with no error.
+   - Don't use the Team ID shown on developer.apple.com. For free accounts it is a different team, and signing fails with "No Account for Team".
+3. Open `Config/Local.xcconfig` (not `Base.xcconfig`, which is committed) in any text editor and set:
    ```
    DEVELOPMENT_TEAM = <your 10-character Team ID>
    STRAIN_BUNDLE_ID = com.<something-unique-to-you>.strain
