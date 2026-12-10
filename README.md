@@ -27,7 +27,7 @@ Building it from this repo doesn't share anything with the author either: you si
 In Terminal:
 
 ```bash
-git clone https://github.com/<owner>/strain-ios.git
+git clone https://github.com/m3gabraintin-c/strain-ios.git
 cd strain-ios
 ```
 
@@ -116,3 +116,7 @@ Built only with SwiftUI, SwiftData, Swift Charts and HealthKit. No third-party p
 ## Never commit
 
 Health data, workout logs, JSON or CSV backups, screenshots with real data, signing certificates, provisioning profiles, passwords, tokens, or your `Config/Local.xcconfig`. The `.gitignore` covers the usual file names, but check `git status` before committing.
+
+## Licence
+
+MIT. See [LICENSE](LICENSE). The recommendation is a set of training heuristics, not medical advice.
