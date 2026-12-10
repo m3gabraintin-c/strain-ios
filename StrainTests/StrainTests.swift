@@ -1,8 +1,97 @@
+import Foundation
+import SwiftData
 import Testing
 @testable import Strain
 
-struct StrainTests {
-    @Test func appModuleLoads() {
-        #expect(Bool(true))
+// All data here is made up.
+@MainActor
+struct LogStoreTests {
+    private func populate(_ ctx: ModelContext) -> (Exercise, TrainingSession, ExerciseSet) {
+        let curls = Exercise(name: "Test curls", kind: .weighted, perArm: true)
+        let pushups = Exercise(name: "Test push-ups", kind: .bodyweight)
+        let session = TrainingSession(date: Date(timeIntervalSince1970: 1_700_000_000), durationMinutes: 40, effort: 7)
+        ctx.insert(curls); ctx.insert(pushups); ctx.insert(session)
+        let set = ExerciseSet(reps: 10, weightKg: 12.5, note: "felt \"easy\", next time 14", exercise: curls, session: session)
+        ctx.insert(set)
+        ctx.insert(ExerciseSet(reps: 20, weightKg: 0, exercise: pushups, session: session))
+        try! ctx.save()
+        return (curls, session, set)
+    }
+
+    @Test func loggedSetSurvivesRestartAndCanBeEditedAndDeleted() throws {
+        let url = URL.temporaryDirectory.appending(path: "strain-test-\(UUID()).store")
+        var container: ModelContainer? = try Store.container(url: url)
+        let (_, _, set) = populate(container!.mainContext)
+        let id = set.id
+        container = nil  // "restart"
+
+        container = try Store.container(url: url)
+        var ctx = container!.mainContext
+        let loaded = try #require(try ctx.fetch(FetchDescriptor<ExerciseSet>(predicate: #Predicate { $0.id == id })).first)
+        #expect(loaded.reps == 10 && loaded.weightKg == 12.5 && loaded.exercise?.name == "Test curls")
+        loaded.reps = 12
+        try ctx.save()
+        container = nil
+
+        container = try Store.container(url: url)
+        ctx = container!.mainContext
+        let edited = try #require(try ctx.fetch(FetchDescriptor<ExerciseSet>(predicate: #Predicate { $0.id == id })).first)
+        #expect(edited.reps == 12)
+        ctx.delete(edited)
+        try ctx.save()
+        container = nil
+
+        container = try Store.container(url: url)
+        #expect(try container!.mainContext.fetchCount(FetchDescriptor<ExerciseSet>(predicate: #Predicate { $0.id == id })) == 0)
+        #expect(try container!.mainContext.fetchCount(FetchDescriptor<ExerciseSet>()) == 1)
+    }
+
+    @Test func backupRestoresSameDataWithoutDuplicates() throws {
+        let source = try Store.container(inMemory: true)
+        _ = populate(source.mainContext)
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let original = try Backup.make(from: source.mainContext, sleepTargetHours: 7.75, now: now)
+        let data = try original.encoded()
+
+        let target = try Store.container(inMemory: true)
+        let decoded = try Backup.decode(data)
+        #expect(try decoded.restore(into: target.mainContext) == 5)    // 2 exercises, 1 session, 2 sets
+        #expect(try Backup.make(from: target.mainContext, sleepTargetHours: decoded.sleepTargetHours, now: now) == original)
+
+        // Restoring again, into the copy or the original, adds nothing.
+        #expect(try decoded.restore(into: target.mainContext) == 0)
+        #expect(try decoded.restore(into: source.mainContext) == 0)
+        #expect(try target.mainContext.fetchCount(FetchDescriptor<ExerciseSet>()) == 2)
+        #expect(try target.mainContext.fetchCount(FetchDescriptor<Exercise>()) == 2)
+        #expect(try target.mainContext.fetchCount(FetchDescriptor<TrainingSession>()) == 1)
+    }
+
+    @Test func restoreRejectsBrokenFiles() throws {
+        #expect(throws: (any Error).self) { try Backup.decode(Data("{\"hello\":1}".utf8)) }
+        let empty = try Store.container(inMemory: true)  // keep alive while its context is used
+        var bad = try Backup.make(from: empty.mainContext, sleepTargetHours: 8.5)
+        bad.sessions = [.init(id: UUID(), date: .now, durationMinutes: nil, effort: nil,
+                              sets: [.init(id: UUID(), exerciseID: UUID(), reps: 5, weightKg: 0, note: "", createdAt: .now)])]
+        #expect(throws: Backup.RestoreError.self) { try Backup.decode(bad.encoded()) }
+    }
+
+    @Test func csvHasOneEscapedRowPerSet() throws {
+        let c = try Store.container(inMemory: true)
+        _ = populate(c.mainContext)
+        let lines = try Backup.csv(from: c.mainContext).split(separator: "\n")
+        #expect(lines.count == 3)
+        #expect(lines.contains { $0.contains("\"felt \"\"easy\"\", next time 14\"") })
+    }
+
+    @Test func strengthLoadIsMinutesTimesEffortAndSkipsIncompleteSessions() throws {
+        let c = try Store.container(inMemory: true)
+        let (_, session, _) = populate(c.mainContext)
+        let incomplete = TrainingSession(date: session.date, durationMinutes: 30, effort: nil)
+        c.mainContext.insert(incomplete)
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "UTC")!
+        let input = StrengthInput(sessions: [session, incomplete], calendar: cal)
+        #expect(input.loadByDay[cal.startOfDay(for: session.date)] == 280)
+        #expect(input.firstLogDay == cal.startOfDay(for: session.date))
     }
 }

@@ -1,0 +1,123 @@
+import Foundation
+import SwiftData
+
+enum ExerciseKind: String, Codable, CaseIterable, Identifiable {
+    case weighted, bodyweight
+    var id: String { rawValue }
+    var label: String { self == .weighted ? "Weighted" : "Bodyweight" }
+}
+
+@Model
+final class Exercise {
+    @Attribute(.unique) var id: UUID
+    var name: String
+    var kindRaw: String
+    var perArm: Bool
+    var isArchived: Bool
+    var createdAt: Date
+    @Relationship(deleteRule: .cascade, inverse: \ExerciseSet.exercise) var sets: [ExerciseSet] = []
+
+    init(id: UUID = UUID(), name: String, kind: ExerciseKind, perArm: Bool = false,
+         isArchived: Bool = false, createdAt: Date = .now) {
+        self.id = id
+        self.name = name
+        self.kindRaw = kind.rawValue
+        self.perArm = perArm
+        self.isArchived = isArchived
+        self.createdAt = createdAt
+    }
+
+    var kind: ExerciseKind {
+        get { ExerciseKind(rawValue: kindRaw) ?? .weighted }
+        set { kindRaw = newValue.rawValue }
+    }
+
+    var lastSet: ExerciseSet? { sets.max { $0.createdAt < $1.createdAt } }
+}
+
+/// One training day. Duration and effort stay nil until entered, so no load is invented.
+@Model
+final class TrainingSession {
+    @Attribute(.unique) var id: UUID
+    var date: Date
+    var durationMinutes: Double?
+    var effort: Int?
+    @Relationship(deleteRule: .cascade, inverse: \ExerciseSet.session) var sets: [ExerciseSet] = []
+
+    init(id: UUID = UUID(), date: Date = .now, durationMinutes: Double? = nil, effort: Int? = nil) {
+        self.id = id
+        self.date = date
+        self.durationMinutes = durationMinutes
+        self.effort = effort
+    }
+
+    /// minutes x effort, or nil until both are entered.
+    var load: Double? {
+        guard let m = durationMinutes, let e = effort else { return nil }
+        return m * Double(e)
+    }
+}
+
+@Model
+final class ExerciseSet {
+    @Attribute(.unique) var id: UUID
+    var reps: Int
+    /// Weighted: kg per set (per arm if the exercise is per-arm). Bodyweight: added kg, 0 for none.
+    var weightKg: Double
+    var note: String
+    var createdAt: Date
+    var exercise: Exercise?
+    var session: TrainingSession?
+
+    init(id: UUID = UUID(), reps: Int, weightKg: Double, note: String = "", createdAt: Date = .now,
+         exercise: Exercise?, session: TrainingSession?) {
+        self.id = id
+        self.reps = reps
+        self.weightKg = weightKg
+        self.note = note
+        self.createdAt = createdAt
+        self.exercise = exercise
+        self.session = session
+    }
+
+    var weightText: String {
+        let kg = weightKg.formatted(.number.precision(.fractionLength(0...2)))
+        switch exercise?.kind ?? .weighted {
+        case .bodyweight: return weightKg > 0 ? "bodyweight +\(kg) kg" : "bodyweight"
+        case .weighted: return "\(kg) kg" + (exercise?.perArm == true ? " per arm" : "")
+        }
+    }
+}
+
+enum Store {
+    static let schema = Schema([Exercise.self, TrainingSession.self, ExerciseSet.self])
+
+    static func container(inMemory: Bool = false, url: URL? = nil) throws -> ModelContainer {
+        let config = url.map { ModelConfiguration(schema: schema, url: $0) }
+            ?? ModelConfiguration(schema: schema, isStoredInMemoryOnly: inMemory)
+        return try ModelContainer(for: schema, configurations: config)
+    }
+
+    /// Adds the three presets once. Archived or renamed presets are not re-added.
+    static func seedPresetsIfNeeded(_ context: ModelContext, defaults: UserDefaults = .standard) {
+        guard !defaults.bool(forKey: "seededPresets") else { return }
+        if (try? context.fetchCount(FetchDescriptor<Exercise>())) == 0 {
+            context.insert(Exercise(name: "Push-ups", kind: .bodyweight))
+            context.insert(Exercise(name: "Pull-ups", kind: .bodyweight))
+            context.insert(Exercise(name: "Bicep curls", kind: .weighted, perArm: true))
+            try? context.save()
+        }
+        defaults.set(true, forKey: "seededPresets")
+    }
+}
+
+extension StrengthInput {
+    init(sessions: [TrainingSession], calendar: Calendar) {
+        var byDay: [Date: Double] = [:]
+        for s in sessions {
+            if let load = s.load { byDay[calendar.startOfDay(for: s.date), default: 0] += load }
+        }
+        let first = sessions.filter { !$0.sets.isEmpty }.map(\.date).min().map(calendar.startOfDay)
+        self.init(loadByDay: byDay, firstLogDay: first)
+    }
+}

@@ -1,0 +1,158 @@
+import Foundation
+import SwiftData
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// Full backup of the exercise log. Restoring matches entries by id, so restoring twice never duplicates.
+struct Backup: Codable, Equatable {
+    struct ExerciseDTO: Codable, Equatable {
+        var id: UUID, name: String, kind: String, perArm: Bool, isArchived: Bool, createdAt: Date
+    }
+    struct SetDTO: Codable, Equatable {
+        var id: UUID, exerciseID: UUID, reps: Int, weightKg: Double, note: String, createdAt: Date
+    }
+    struct SessionDTO: Codable, Equatable {
+        var id: UUID, date: Date, durationMinutes: Double?, effort: Int?, sets: [SetDTO]
+    }
+
+    var format = "strain-backup"
+    var version = 1
+    var exportedAt: Date
+    var sleepTargetHours: Double
+    var exercises: [ExerciseDTO]
+    var sessions: [SessionDTO]
+
+    static func make(from context: ModelContext, sleepTargetHours: Double, now: Date = .now) throws -> Backup {
+        let exercises = try context.fetch(FetchDescriptor<Exercise>(sortBy: [SortDescriptor(\.createdAt)]))
+        let sessions = try context.fetch(FetchDescriptor<TrainingSession>(sortBy: [SortDescriptor(\.date)]))
+        return Backup(
+            exportedAt: now,
+            sleepTargetHours: sleepTargetHours,
+            exercises: exercises.map {
+                ExerciseDTO(id: $0.id, name: $0.name, kind: $0.kindRaw, perArm: $0.perArm,
+                            isArchived: $0.isArchived, createdAt: $0.createdAt)
+            },
+            sessions: sessions.map { s in
+                SessionDTO(id: s.id, date: s.date, durationMinutes: s.durationMinutes, effort: s.effort,
+                           sets: s.sets.sorted { $0.createdAt < $1.createdAt }.compactMap { set in
+                               guard let ex = set.exercise else { return nil }
+                               return SetDTO(id: set.id, exerciseID: ex.id, reps: set.reps, weightKg: set.weightKg,
+                                             note: set.note, createdAt: set.createdAt)
+                           })
+            })
+    }
+
+    func encoded() throws -> Data {
+        let enc = JSONEncoder()
+        enc.dateEncodingStrategy = .deferredToDate  // lossless; ISO 8601 drops sub-second precision
+        enc.outputFormatting = [.prettyPrinted, .sortedKeys]
+        return try enc.encode(self)
+    }
+
+    static func decode(_ data: Data) throws -> Backup {
+        let dec = JSONDecoder()
+        dec.dateDecodingStrategy = .deferredToDate
+        let backup = try dec.decode(Backup.self, from: data)
+        guard backup.format == "strain-backup", backup.version == 1 else { throw RestoreError.unsupported }
+        // Validate before touching the store so a bad file can't half-restore.
+        let exerciseIDs = Set(backup.exercises.map(\.id))
+        for set in backup.sessions.flatMap(\.sets) where !exerciseIDs.contains(set.exerciseID) || set.reps < 0 {
+            throw RestoreError.invalid
+        }
+        return backup
+    }
+
+    enum RestoreError: LocalizedError {
+        case unsupported, invalid
+        var errorDescription: String? {
+            self == .unsupported ? "This isn't a Strain backup, or it's from a newer version."
+                                 : "The backup file is damaged: a set refers to a missing exercise."
+        }
+    }
+
+    /// Inserts new entries and overwrites existing ones with the same id. Returns how many were added.
+    @discardableResult
+    func restore(into context: ModelContext) throws -> Int {
+        var added = 0
+        var exercises = Dictionary(try context.fetch(FetchDescriptor<Exercise>()).map { ($0.id, $0) },
+                                   uniquingKeysWith: { a, _ in a })
+        var sessions = Dictionary(try context.fetch(FetchDescriptor<TrainingSession>()).map { ($0.id, $0) },
+                                  uniquingKeysWith: { a, _ in a })
+        var sets = Dictionary(try context.fetch(FetchDescriptor<ExerciseSet>()).map { ($0.id, $0) },
+                              uniquingKeysWith: { a, _ in a })
+
+        for e in self.exercises {
+            let target = exercises[e.id] ?? {
+                let new = Exercise(id: e.id, name: e.name, kind: .weighted)
+                context.insert(new); exercises[e.id] = new; added += 1
+                return new
+            }()
+            target.name = e.name
+            target.kindRaw = e.kind
+            target.perArm = e.perArm
+            target.isArchived = e.isArchived
+            target.createdAt = e.createdAt
+        }
+        for s in self.sessions {
+            let session = sessions[s.id] ?? {
+                let new = TrainingSession(id: s.id)
+                context.insert(new); sessions[s.id] = new; added += 1
+                return new
+            }()
+            session.date = s.date
+            session.durationMinutes = s.durationMinutes
+            session.effort = s.effort
+            for d in s.sets {
+                let set = sets[d.id] ?? {
+                    let new = ExerciseSet(id: d.id, reps: d.reps, weightKg: d.weightKg, exercise: nil, session: nil)
+                    context.insert(new); sets[d.id] = new; added += 1
+                    return new
+                }()
+                set.reps = d.reps
+                set.weightKg = d.weightKg
+                set.note = d.note
+                set.createdAt = d.createdAt
+                set.exercise = exercises[d.exerciseID]
+                set.session = session
+            }
+        }
+        try context.save()
+        return added
+    }
+
+    /// One row per set.
+    static func csv(from context: ModelContext) throws -> String {
+        let sets = try context.fetch(FetchDescriptor<ExerciseSet>(sortBy: [SortDescriptor(\.createdAt)]))
+        let iso = ISO8601DateFormatter()
+        func field(_ s: String) -> String {
+            s.contains(where: { ",\"\n\r".contains($0) }) ? "\"" + s.replacingOccurrences(of: "\"", with: "\"\"") + "\"" : s
+        }
+        var lines = ["session_date,session_id,exercise,type,per_arm,reps,weight_kg,note,set_time,session_minutes,effort"]
+        for s in sets {
+            let session = s.session
+            lines.append([
+                session.map { iso.string(from: $0.date) } ?? "",
+                session?.id.uuidString ?? "",
+                field(s.exercise?.name ?? ""),
+                s.exercise?.kindRaw ?? "",
+                s.exercise?.perArm == true ? "yes" : "no",
+                String(s.reps),
+                String(s.weightKg),
+                field(s.note),
+                iso.string(from: s.createdAt),
+                session?.durationMinutes.map { String($0) } ?? "",
+                session?.effort.map(String.init) ?? "",
+            ].joined(separator: ","))
+        }
+        return lines.joined(separator: "\n") + "\n"
+    }
+}
+
+/// Wraps exported bytes for SwiftUI's file exporter (saves through the Files app).
+struct ExportFile: FileDocument {
+    static let readableContentTypes: [UTType] = [.json, .commaSeparatedText]
+    var data: Data
+    init(data: Data) { self.data = data }
+    init(configuration: ReadConfiguration) throws { data = configuration.file.regularFileContents ?? Data() }
+    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper { FileWrapper(regularFileWithContents: data) }
+}

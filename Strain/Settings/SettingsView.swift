@@ -1,8 +1,18 @@
+import SwiftData
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct SettingsView: View {
+    @Environment(\.modelContext) private var context
     @AppStorage(Prefs.sleepTarget) private var sleepTarget = 8.5
     @AppStorage(Prefs.sampleData) private var sampleData = false
+
+    @State private var exportDoc: ExportFile?
+    @State private var exportType = UTType.json
+    @State private var exportName = ""
+    @State private var confirmRestore = false
+    @State private var importing = false
+    @State private var message: String?
 
     var body: some View {
         NavigationStack {
@@ -11,6 +21,18 @@ struct SettingsView: View {
                     Stepper(value: $sleepTarget, in: 5...12, step: 0.25) {
                         LabeledContent("Sleep target", value: formatted(sleepTarget, 2, "h"))
                     }
+                }
+                Section("Exercises") {
+                    NavigationLink("Manage exercises") { ExercisesView() }
+                }
+                Section {
+                    Button("Export full backup (JSON)", systemImage: "square.and.arrow.up") { export(json: true) }
+                    Button("Export sets (CSV)", systemImage: "tablecells") { export(json: false) }
+                    Button("Restore from backup", systemImage: "square.and.arrow.down") { confirmRestore = true }
+                } header: {
+                    Text("Backup")
+                } footer: {
+                    Text("Files are saved where you choose in the Files app. Back up before deleting or reinstalling the app: deleting it erases your log.")
                 }
                 #if DEBUG && targetEnvironment(simulator)
                 Section {
@@ -26,6 +48,50 @@ struct SettingsView: View {
                 }
             }
             .navigationTitle("Settings")
+            .fileExporter(isPresented: Binding(get: { exportDoc != nil }, set: { if !$0 { exportDoc = nil } }),
+                          document: exportDoc, contentType: exportType, defaultFilename: exportName) { result in
+                if case .failure(let error) = result { message = "Export failed: \(error.localizedDescription)" }
+            }
+            .confirmationDialog("Restore from a backup?", isPresented: $confirmRestore, titleVisibility: .visible) {
+                Button("Choose backup file") { importing = true }
+            } message: {
+                Text("Entries in the backup are added, and entries already here with the same ID are replaced by the backup's version. Nothing else is deleted, and restoring twice won't create duplicates.")
+            }
+            .fileImporter(isPresented: $importing, allowedContentTypes: [.json]) { restore($0) }
+            .alert("Backup", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
+                Button("OK") {}
+            } message: { Text(message ?? "") }
+        }
+    }
+
+    private func export(json: Bool) {
+        let date = Calendar.autoupdatingCurrent.dayKey()
+        do {
+            if json {
+                exportDoc = ExportFile(data: try Backup.make(from: context, sleepTargetHours: sleepTarget).encoded())
+                exportType = .json
+                exportName = "Strain-Backup-\(date)"
+            } else {
+                exportDoc = ExportFile(data: Data(try Backup.csv(from: context).utf8))
+                exportType = .commaSeparatedText
+                exportName = "Strain-Sets-\(date)"
+            }
+        } catch {
+            message = "Export failed: \(error.localizedDescription)"
+        }
+    }
+
+    private func restore(_ result: Result<URL, Error>) {
+        do {
+            let url = try result.get()
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            let backup = try Backup.decode(Data(contentsOf: url))
+            let added = try backup.restore(into: context)
+            sleepTarget = backup.sleepTargetHours
+            message = "Restore complete. \(added) new entries added; matching entries updated."
+        } catch {
+            message = "Restore failed: \(error.localizedDescription)"
         }
     }
 }
