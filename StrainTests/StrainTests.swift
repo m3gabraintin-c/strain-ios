@@ -187,6 +187,44 @@ struct LogStoreTests {
         #expect(throws: Backup.RestoreError.self) { try Backup.decode(bad.encoded()) }
     }
 
+    @Test func foodRoundTripsThroughBackupAndReadsTheWebShape() throws {
+        let src = UserDefaults(suiteName: "strain-test-\(UUID())")!, dst = UserDefaults(suiteName: "strain-test-\(UUID())")!
+        src.set(70.0, forKey: FoodPrefs.startWeightKg); src.set(175.0, forKey: FoodPrefs.heightCm); src.set(1900.0, forKey: FoodPrefs.targetKcal)
+        src.set("kJ", forKey: FoodPrefs.energyUnit)
+        src.set(800_000_000.0, forKey: FoodPrefs.setAt)
+        let source = try Store.container(inMemory: true), ctx = source.mainContext
+        let entry = FoodEntry(day: "2026-03-01", meal: .lunch, name: "Test banana", kcal: 122)
+        entry.per100 = Per100(kcal: 96, proteinG: 1.2, carbsG: 20, fatG: 0.3)
+        (entry.unit, entry.qty, entry.portion, entry.portionAmount, entry.source) = ("g", 1, "1 medium", 127, "afcd:F000000")
+        ctx.insert(entry)
+        ctx.insert(SavedFood(name: "Test oats", unit: "g", per100: Per100(kcal: 380), servingAmount: 40, barcode: "9300000000000"))
+        ctx.insert(BurnEntry(day: "2026-03-01", name: "Test swim", kcal: 300, minutes: 30))
+        ctx.insert(WeighIn(day: "2026-03-01", kg: 70.4))
+        try ctx.save()
+        let backup = try FoodBackup.make(from: ctx, defaults: src)
+        let data = try JSONEncoder().encode(backup)
+
+        let target = try Store.container(inMemory: true)
+        let decoded = try JSONDecoder().decode(FoodBackup.self, from: data)
+        #expect(try decoded.restore(into: target.mainContext, defaults: dst) == 4)
+        #expect(try decoded.restore(into: target.mainContext, defaults: dst) == 0)
+        #expect(try FoodBackup.make(from: target.mainContext, defaults: dst) == backup)
+        #expect(dst.string(forKey: FoodPrefs.energyUnit) == "kJ" && dst.double(forKey: FoodPrefs.heightCm) == 175)
+
+        // As docs/app.js writes it: lowercase ids, nulls, a quick add, and a bad weigh-in that is skipped.
+        let web = """
+        {"profile":{"startWeightKg":80,"heightCm":180,"setAt":800000000},"targets":{"kcal":2200},"energyUnit":"kcal","exerciseInBudget":true,
+         "foods":[],"exercise":[],"weighIns":[{"day":"2026-03-02","kg":81},{"day":"2026-03-03","kg":5}],
+         "entries":[{"id":"6f1c1d2e-0000-4000-8000-000000000001","day":"2026-03-02","meal":"snacks","name":"Quick add","kcal":250,
+                     "proteinG":null,"carbsG":null,"fatG":null,"per100":null,"unit":null,"qty":null,"portion":null,"portionAmount":null,
+                     "source":null,"createdAt":800000000.5}]}
+        """
+        let fromWeb = try JSONDecoder().decode(FoodBackup.self, from: Data(web.utf8))
+        #expect(try fromWeb.restore(into: target.mainContext, defaults: dst) == 2)
+        #expect(dst.bool(forKey: FoodPrefs.exerciseInBudget) && dst.double(forKey: FoodPrefs.targetKcal) == 2200)
+        #expect(try target.mainContext.fetchCount(FetchDescriptor<WeighIn>()) == 2)
+    }
+
     @Test func checkInsFeedTheEngineAndTypedSleepOnlyFillsGaps() throws {
         var cal = Calendar(identifier: .gregorian)
         cal.timeZone = TimeZone(identifier: "UTC")!

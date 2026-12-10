@@ -206,3 +206,15 @@ input[type=search] { font: inherit; width: 100%; padding: 11px 14px; border-radi
 .rest-bar { gap: 8px; align-items: center; }
 .best-notice { margin: 0; padding: 8px 12px; border-radius: 999px; text-align: center; font-weight: 700;
   color: var(--energy); background: color-mix(in srgb, var(--energy) 16%, transparent); }
+
+/* Food: month calendar and barcode camera */
+.month { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+.month .wd { text-align: center; color: var(--muted); font-size: .7rem; }
+.month button { font: inherit; color: inherit; border: 0; border-radius: 10px; background: var(--tile); min-height: 48px; padding: 4px 0;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; cursor: pointer; min-width: 0; }
+.month button b { font-size: .8rem; }
+.month button small { font-size: .6rem; color: var(--muted); max-width: 100%; overflow: hidden; }
+.month button.logged { background: color-mix(in srgb, var(--energy) 24%, var(--tile)); }
+.month button.today { outline: 1.5px solid var(--text); outline-offset: -1.5px; }
+.month button:disabled { opacity: .35; cursor: default; }
+.scan video { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 14px; background: #000; }

@@ -31,3 +31,4 @@ Simulator Screenshot*.png
 
 # Web version exports
 strain-backup*.json
+__pycache__/

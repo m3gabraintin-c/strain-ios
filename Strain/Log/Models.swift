@@ -119,7 +119,8 @@ final class Routine {
 }
 
 enum Store {
-    static let schema = Schema([Exercise.self, TrainingSession.self, ExerciseSet.self, CheckIn.self, Routine.self])
+    static let schema = Schema([Exercise.self, TrainingSession.self, ExerciseSet.self, CheckIn.self, Routine.self,
+                                SavedFood.self, FoodEntry.self, BurnEntry.self, WeighIn.self])
 
     static func container(inMemory: Bool = false, url: URL? = nil) throws -> ModelContainer {
         let config = url.map { ModelConfiguration(schema: schema, url: $0) }

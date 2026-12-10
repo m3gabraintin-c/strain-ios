@@ -6,13 +6,14 @@ A personal iPhone app that reads your Apple Health data, logs strength sets, and
 - Reads sleep, heart rate, resting heart rate, heart rate variability, active energy and workouts. **Read-only**: it never writes to Health.
 - Logs strength exercises (sets, reps, kg or lb, sessions with duration and effort). Deleting a set can be undone.
 - Shows the reasoning in plain words ("42% more than usual"), with a "Show as table" option under charts and a "How this works" screen with every formula.
+- **Food tab**: a calorie tracker. Asks your weight and height once (kg with cm, or lb with feet and inches, following the weights setting; change them in Food settings), then a Today view with energy left, protein, carbs and fat, four meals, exercise and a weigh-in; History (a month calendar) and Progress (smoothed weight trend, change per week, BMI, this week's averages, logging streak). Search 1,588 foods from the bundled Australian Food Composition Database by portion or gram, quick add a number, save your own foods from labels (kcal or kJ), and scan barcodes: the camera matches only barcodes saved on your own foods, nothing is looked up online. Targets start as a labelled placeholder (2,000 kcal) until you type your own.
 - Accessible: follows the iPhone's text size, VoiceOver labels, never uses colour alone, respects Reduce Motion.
 
 The recommendation is a set of adjustable training heuristics, **not medical advice**.
 
 ## Try it in a browser
 
-**https://m3gabraintin-c.github.io/strain-ios/** opens the full app in a browser, with nothing to install: Today, Log, Workouts, Trends and Settings, including sleep stages and the sleep quality score, using the same recommendation maths (`docs/engine.js`, checked against the Swift code by `web-tests`). Browsers can't read Apple Health, so the web version imports the file the Health app exports (**Health > your picture > Export All Health Data**) or a small CSV of daily numbers, and has the same daily check-in. An iPhone Shortcut recipe for making that CSV is included in the app, marked untested. It can be added to the home screen (Safari: **Share > Add to Home Screen**; Chrome: **Install app**), works offline, and its data stays on that device. Every copy updates itself within minutes of a new release, on any device. Overnight breathing, blood oxygen and wrist temperature, and heart rate zones need an export from this version or later; import again if you imported before. Browser data can disappear (cleared website data, private tabs, Safari after weeks away), so Settings explains the risk and offers backups. To move to the iPhone app, export on the web page, then use **Settings > Restore from backup** in the app. Exercises with the same name and type are merged, not duplicated.
+**https://m3gabraintin-c.github.io/strain-ios/** opens the full app in a browser, with nothing to install: Today, Log, Workouts, Trends and Settings, including sleep stages, the sleep quality score and the Food tab, using the same recommendation maths (`docs/engine.js`, checked against the Swift code by `web-tests`). Browsers can't read Apple Health, so the web version imports the file the Health app exports (**Health > your picture > Export All Health Data**) or a small CSV of daily numbers, and has the same daily check-in. An iPhone Shortcut recipe for making that CSV is included in the app, marked untested. It can be added to the home screen (Safari: **Share > Add to Home Screen**; Chrome: **Install app**), works offline, and its data stays on that device. Every copy updates itself within minutes of a new release, on any device. Overnight breathing, blood oxygen and wrist temperature, and heart rate zones need an export from this version or later; import again if you imported before. Browser data can disappear (cleared website data, private tabs, Safari after weeks away), so Settings explains the risk and offers backups. To move to the iPhone app, export on the web page, then use **Settings > Restore from backup** in the app. Exercises with the same name and type are merged, not duplicated.
 
 The web version is static files in [`docs/`](docs), served by GitHub Pages. It has no server, no accounts and no tracking, and its security policy blocks every request to other sites. Run its tests with `TZ=UTC node --test 'web-tests/*.test.js'`.
 
@@ -127,11 +128,12 @@ Rules that protect your log:
 | `Strain/Log` | SwiftData models (including the daily `CheckIn`), logging screen, backup, restore and CSV export. |
 | `Strain/Shared` | Design system, detail screens, units (`Units.swift`), undo (`Undo.swift`), first-run welcome (`WelcomeView.swift`). |
 | `Strain/Localizable.xcstrings` | String catalog. Xcode fills it with the app's text when you build, ready for translations. The recommendation sentences come from StrainCore and are English only for now. |
+| `Strain/Food` | The Food tab: models (`FoodModels.swift`), screens, add and scan sheets, backup (`FoodBackup.swift`) and the food database `Foods.json`. |
 | `Strain/Today`, `Workouts`, `Progress`, `Trends`, `Settings` | The screens. The Workouts tab shows Apple Health workouts and logged sessions, with Progress as its second view. |
 | `StrainTests` | App tests: persistence, opening a store from before check-ins, backup round-trip with check-ins, no duplicates on restore, units. |
 | `Config` | `Base.xcconfig` (shared), `Local.example.xcconfig` (template), `Strain.entitlements` (HealthKit), `Info.plist` (the `strain://` link the web version uses). |
 | `docs` | The web version served by GitHub Pages: `app.js` (screens), `engine.js` (StrainCore in JavaScript), `health.js` (Health export import), `sw.js` and `manifest.webmanifest` (home-screen install and offline). |
-| `scripts`, `.githooks` | `install-on-phone.sh` reinstalls the app over Wi-Fi; the `post-commit` hook runs it after app changes. |
+| `scripts`, `.githooks` | `install-on-phone.sh` reinstalls the app over Wi-Fi; `build-foods.py` rebuilds `docs/foods.json` and `Strain/Food/Foods.json` from the FSANZ spreadsheets saved in `.tmp/fsanz` (`python3 -I scripts/build-foods.py`, standard library only); the `post-commit` hook runs it after app changes. |
 | `web-tests` | Node tests for the web version. `golden/` is a Swift tool that runs StrainCore on generated synthetic cases so the JavaScript port can be compared with it. |
 
 Built only with SwiftUI, SwiftData, Swift Charts and HealthKit. No third-party packages.
@@ -142,4 +144,4 @@ Health data, workout logs, JSON or CSV backups, screenshots with real data, sign
 
 ## Licence
 
-MIT. See [LICENSE](LICENSE). The recommendation is a set of training heuristics, not medical advice.
+MIT. See [LICENSE](LICENSE). Food data: Australian Food Composition Database – Release 3 and AUSNUT 2023 food measures, © Food Standards Australia New Zealand, used under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); energy converted from kJ to kcal. FSANZ does not endorse Strain. The recommendation is a set of training heuristics, not medical advice.

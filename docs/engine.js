@@ -343,3 +343,38 @@ export const sleepDebt = (hours, targetHours) => hours.reduce((a, h) => a + Math
 
 /** Epley, only for 1–12 reps with weight. */
 export const estimatedOneRepMax = (weightKg, reps) => (weightKg > 0 && reps >= 1 && reps <= 12 ? (reps === 1 ? weightKg : weightKg * (1 + reps / 30)) : null);
+
+// ============================================================ Food (FoodMath.swift)
+
+export const KJ_PER_KCAL = 4.184;
+/** Typical adult ranges; anything outside is almost certainly a typo or the wrong unit. */
+export const WEIGHT_RANGE_KG = [25, 350], HEIGHT_RANGE_CM = [100, 250];
+const inRange = (x, [lo, hi]) => typeof x === "number" && isFinite(x) && x >= lo && x <= hi;
+/** "weight" or "height" for the first problem with a typed weight and height, or null when both are in range. */
+export const checkProfile = (weightKg, heightCm) => (!inRange(weightKg, WEIGHT_RANGE_KG) ? "weight" : !inRange(heightCm, HEIGHT_RANGE_CM) ? "height" : null);
+export const bmi = (weightKg, heightCm) => weightKg / (heightCm / 100) ** 2;
+export const scaled = (per100, amount) => per100 * amount / 100;
+/** Calories you can still eat today. Exercise counts only when you choose to add it. */
+export const remaining = (targetKcal, eatenKcal, exerciseKcal, exerciseInBudget) => targetKcal + (exerciseInBudget ? exerciseKcal : 0) - eatenKcal;
+/** Smoothed weight after each weigh-in, oldest first; each moves the trend 10% of the way. shortcut: gaps not interpolated. */
+export function weightTrend(weights) {
+  const out = [];
+  for (const w of weights) out.push(out.length ? out[out.length - 1] + 0.1 * (w - out[out.length - 1]) : w);
+  return out;
+}
+const dayNum = k => { const [y, m, d] = k.split("-").map(Number); return Math.round(Date.UTC(y, m - 1, d) / 864e5); };
+/** Change in trend weight per week over the last 28 days, or null with fewer than two weigh-ins a week apart. weighIns: [{day, kg}] */
+export function trendPerWeek(weighIns) {
+  const sorted = [...weighIns].sort((a, b) => (a.day < b.day ? -1 : 1));
+  if (!sorted.length) return null;
+  const trend = weightTrend(sorted.map(w => w.kg)), last = dayNum(sorted[sorted.length - 1].day);
+  const first = sorted.findIndex(w => last - dayNum(w.day) <= 28);
+  const span = last - dayNum(sorted[first].day);
+  return span >= 7 ? (trend[trend.length - 1] - trend[first]) / span * 7 : null;
+}
+/** Days in a row with something logged, counting back from today, or from yesterday while today is still empty. */
+export function loggingStreak(loggedDays, today) {
+  let k = loggedDays.has(today) ? today : shiftKey(today, -1), n = 0;
+  while (loggedDays.has(k)) { n++; k = shiftKey(k, -1); }
+  return n;
+}

@@ -78,3 +78,24 @@ test("sleep timing, debt and one-rep max match Swift", () => {
   assert.equal(E.estimatedOneRepMax(50, 20), null);
   assert.equal(E.estimatedOneRepMax(0, 5), null);
 });
+
+test("food maths match Swift (FoodMathTests.swift)", () => {
+  assert.equal(E.checkProfile(70, 175), null);
+  assert.equal(E.checkProfile(null, 175), "weight");
+  assert.equal(E.checkProfile(0, 175), "weight");
+  assert.equal(E.checkProfile(500, 175), "weight");
+  assert.equal(E.checkProfile(70, 5.9), "height");
+  assert.equal(E.checkProfile(70, NaN), "height");
+  assert.ok(Math.abs(E.bmi(70, 175) - 22.857) < 0.001);
+  assert.ok(Math.abs(E.scaled(95.4, 127.4) - 121.54) < 0.01);
+  assert.equal(E.remaining(2000, 121, 300, false), 1879);
+  assert.equal(E.remaining(2000, 121, 300, true), 2179);
+  const t = E.weightTrend([80, 79, 81]);
+  assert.equal(t[0], 80); assert.ok(Math.abs(t[1] - 79.9) < 1e-9); assert.ok(Math.abs(t[2] - 80.01) < 1e-9);
+  assert.equal(E.trendPerWeek([{ day: "2026-03-01", kg: 80 }, { day: "2026-03-05", kg: 79 }]), null);
+  assert.ok(Math.abs(E.trendPerWeek([{ day: "2026-03-01", kg: 80 }, { day: "2026-03-15", kg: 78 }, { day: "2026-01-01", kg: 90 }]) - -0.55) < 1e-9);
+  const days = new Set(["2026-02-27", "2026-02-28", "2026-03-01"]);
+  assert.equal(E.loggingStreak(days, "2026-03-01"), 3);
+  assert.equal(E.loggingStreak(days, "2026-03-02"), 3);
+  assert.equal(E.loggingStreak(days, "2026-03-03"), 0);
+});

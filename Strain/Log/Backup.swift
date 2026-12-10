@@ -33,6 +33,8 @@ struct Backup: Codable, Equatable {
     var sessions: [SessionDTO]
     var checkIns: [CheckInDTO]? = nil
     var routines: [RoutineDTO]? = nil
+    /// Optional in the file: older backups have no Food tab.
+    var food: FoodBackup? = nil
 
     static func make(from context: ModelContext, sleepTargetHours: Double, now: Date = .now) throws -> Backup {
         let exercises = try context.fetch(FetchDescriptor<Exercise>(sortBy: [SortDescriptor(\.createdAt)]))
@@ -57,7 +59,8 @@ struct Backup: Codable, Equatable {
             checkIns: checkIns.map {
                 CheckInDTO(day: $0.day, sleepQuality: $0.sleepQuality, energy: $0.energy, soreness: $0.soreness, sleepHours: $0.sleepHours)
             },
-            routines: routines.map { RoutineDTO(id: $0.id, name: $0.name, exerciseIDs: $0.exerciseIDs, createdAt: $0.createdAt) })
+            routines: routines.map { RoutineDTO(id: $0.id, name: $0.name, exerciseIDs: $0.exerciseIDs, createdAt: $0.createdAt) },
+            food: try FoodBackup.make(from: context))
     }
 
     func encoded() throws -> Data {
@@ -173,6 +176,7 @@ struct Backup: Codable, Equatable {
             // Exercises merged by name above have new ids; unknown ones are dropped.
             target.exerciseIDs = r.exerciseIDs.compactMap { remap[$0]?.id }
         }
+        added += try food?.restore(into: context) ?? 0
         try context.save()
         return added
     }
