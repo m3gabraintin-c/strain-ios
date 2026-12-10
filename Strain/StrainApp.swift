@@ -32,11 +32,12 @@ struct RootView: View {
     @Query private var sessions: [TrainingSession]
 
     var body: some View {
+        let strength = StrengthInput(sessions: sessions, calendar: .autoupdatingCurrent)
         TabView {
-            Tab("Today", systemImage: "gauge.with.needle") {
-                TodayView(strength: StrengthInput(sessions: sessions, calendar: .autoupdatingCurrent))
-            }
+            Tab("Today", systemImage: "gauge.with.needle") { TodayView(strength: strength) }
             Tab("Log", systemImage: "square.and.pencil") { LogView() }
+            Tab("Progress", systemImage: "trophy") { ProgressScreen() }
+            Tab("Trends", systemImage: "chart.xyaxis.line") { TrendsView(strength: strength) }
             Tab("Settings", systemImage: "gearshape") { SettingsView() }
         }
         .onChange(of: scenePhase, initial: true) { _, phase in
