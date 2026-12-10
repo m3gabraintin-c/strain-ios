@@ -1034,7 +1034,7 @@ async function shareLink() {
 // ============================================================ routing
 
 const TABS = { today: ["Today", renderToday], log: ["Log", renderLog], progress: ["Progress", renderProgress], trends: ["Trends", renderTrends], settings: ["Settings", renderSettings] };
-let shownTab = null;
+let shownTab = null, updateReady = false;   // updateReady: see "updates for everyone"
 function refresh() {
   const tab = TABS[location.hash.slice(1)] ? location.hash.slice(1) : "today";
   const [title, render] = TABS[tab];
@@ -1044,7 +1044,7 @@ function refresh() {
     if (a.dataset.tab === tab) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
   }
   const keep = shownTab === tab ? scrollY : 0;
-  $("view").replaceChildren(h("div", { class: "stack" }, render()));
+  $("view").replaceChildren(h("div", { class: "stack" }, updateReady && updateBanner(), render()));
   if (shownTab !== tab) { scrollTo(0, 0); if (shownTab) $("view").focus({ preventScroll: true }); } else scrollTo(0, keep);
   shownTab = tab;
   if ($("sheet").open) drawSheet();
@@ -1056,3 +1056,35 @@ setInterval(() => { if (today() !== lastDay) { lastDay = today(); refresh(); } }
 refresh();
 
 if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
+
+// ============================================================ updates for everyone
+// Every copy of Strain, in a browser tab or on a home screen, checks for a new release when it comes to the
+// front and every 30 minutes. If one is out it reloads at once, unless you're in the middle of a form.
+// Your data is in this browser's storage, so a reload loses nothing.
+const RELEASE_FILES = ["index.html", "app.js", "engine.js", "health.js", "style.css"];
+let releaseStamp = null;
+async function currentRelease() {
+  const heads = await Promise.all(RELEASE_FILES.map(f => fetch(f, { method: "HEAD", cache: "no-store" })));
+  if (heads.some(r => !r.ok)) return null;
+  return heads.map(r => r.headers.get("etag") || r.headers.get("last-modified") || "").join("|");
+}
+const busy = () => $("sheet").open || ["INPUT", "SELECT", "TEXTAREA"].includes(document.activeElement?.tagName);
+function updateBanner() {
+  return h("section", { class: "banner", role: "status" }, h("h2", null, "A new version of Strain is ready"),
+    h("p", null, "Your data stays as it is."),
+    h("button", { class: "btn primary", type: "button", onclick: () => location.reload() }, "Update now"));
+}
+async function checkForUpdate() {
+  if (updateReady || !navigator.onLine) return;
+  try {
+    const stamp = await currentRelease();
+    if (!stamp) return;
+    if (releaseStamp === null) { releaseStamp = stamp; return; }
+    if (stamp === releaseStamp) return;
+    if (!busy()) { location.reload(); return; }
+    updateReady = true; refresh();
+  } catch { /* offline or blocked: try again later */ }
+}
+checkForUpdate();
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") checkForUpdate(); });
+setInterval(checkForUpdate, 30 * 60e3);
