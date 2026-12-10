@@ -125,6 +125,34 @@ var feelCases: [[Int]] = []
 for q in 1...5 { for e in 1...5 { for s in 1...5 { feelCases.append([q, e, s]) } } }
 let feel = feelCases.map { ["input": $0, "score": round6(RecommendationEngine.feelScore(sleepQuality: $0[0], energy: $0[1], soreness: $0[2]))] as [String: Any] }
 
-let out: [String: Any] = ["feel": feel, "engine": engineCases, "sleep": sleepCases, "progress": progressCases]
+// Sleep stages: random overlapping records of every stage, then the quality of each night.
+let stageNames = ["deep", "rem", "core", "unspecified", "awake"]
+var stageCases: [[String: Any]] = []
+for _ in 0..<60 {
+    var samples: [(stage: SleepStage, interval: DateInterval)] = []
+    var t = origin.addingTimeInterval(rng.range(0, 86400))
+    for _ in 0..<rng.int(1, 40) {
+        t = t.addingTimeInterval(rng.range(-1800, 3 * 3600))
+        samples.append((SleepStage(rawValue: rng.int(0, 4))!, DateInterval(start: t, duration: rng.range(120, 2 * 3600))))
+    }
+    let target = rng.range(6, 9.5)
+    let nights = SleepMath.nightsByWakeDay(samples, calendar: cal)
+    stageCases.append([
+        "samples": samples.map { ["stage": stageNames[$0.stage.rawValue], "start": $0.interval.start.timeIntervalSince1970 * 1000,
+                                  "end": $0.interval.end.timeIntervalSince1970 * 1000] as [String: Any] },
+        "target": target,
+        "expected": Dictionary(uniqueKeysWithValues: nights.map { day, n in
+            let q = SleepQuality.assess(n, targetHours: target)
+            return (key(day), [
+                "start": n.start.timeIntervalSince1970 * 1000, "end": n.end.timeIntervalSince1970 * 1000,
+                "hours": Dictionary(uniqueKeysWithValues: n.hours.map { (stageNames[$0.key.rawValue], round6($0.value)) }),
+                "score": round6(q.score), "word": q.word, "feeling": q.feeling, "notes": q.notes,
+                "parts": q.parts.map { ["name": $0.name, "score": round6($0.score), "detail": $0.detail] as [String: Any] },
+            ] as [String: Any])
+        }),
+    ])
+}
+
+let out: [String: Any] = ["feel": feel, "engine": engineCases, "sleep": sleepCases, "progress": progressCases, "stages": stageCases]
 let data = try JSONSerialization.data(withJSONObject: out, options: [.sortedKeys])
 FileHandle.standardOutput.write(data)

@@ -1,8 +1,9 @@
 // Reads the file the iPhone Health app makes (Health > your picture > Export All Health Data):
 // export.zip, or export.xml if the Files app already unzipped it. Everything happens in this browser.
 // Mirrors Strain/Health/HealthModel.swift: daily averages for HRV, resting and average heart rate,
-// daily active energy, asleep hours per wake day (sleepHoursByWakeDay) and workouts, for the last 120 days.
-import { dayKey, keyToDate, shiftKey, sleepHoursByWakeDay } from "./engine.js";
+// daily active energy, asleep hours per wake day (sleepHoursByWakeDay), sleep stages per night and workouts
+// (with heart rate and distance), for the last 120 days.
+import { dayKey, keyToDate, shiftKey, sleepHoursByWakeDay, sleepNightsByWakeDay } from "./engine.js";
 
 export const HISTORY_DAYS = 120;
 
@@ -69,8 +70,17 @@ const WORKOUT_NAMES = {
   TraditionalStrengthTraining: "Strength training", FunctionalStrengthTraining: "Functional strength",
   HighIntensityIntervalTraining: "HIIT", CoreTraining: "Core training", Rowing: "Rowing", Elliptical: "Elliptical",
   StairClimbing: "Stair climbing", Pilates: "Pilates", Dance: "Dance", CrossTraining: "Cross training",
-  MixedCardio: "Mixed cardio", Cooldown: "Cooldown", Flexibility: "Flexibility",
+  MixedCardio: "Mixed cardio", Cooldown: "Cooldown", Flexibility: "Flexibility", Tennis: "Tennis", Soccer: "Football",
+  Basketball: "Basketball", Climbing: "Climbing", Boxing: "Boxing", Kickboxing: "Kickboxing", MartialArts: "Martial arts",
+  PaddleSports: "Paddling", DownhillSkiing: "Skiing", Snowboarding: "Snowboarding", JumpRope: "Jump rope",
+  MindAndBody: "Mind and body", StepTraining: "Step training", CardioDance: "Dance", SocialDance: "Dance",
 };
+// "In bed" is left out: it says nothing about sleep itself.
+const STAGE = { HKCategoryValueSleepAnalysisAsleepDeep: "deep", HKCategoryValueSleepAnalysisAsleepREM: "rem",
+  HKCategoryValueSleepAnalysisAsleepCore: "core", HKCategoryValueSleepAnalysisAsleep: "unspecified",
+  HKCategoryValueSleepAnalysisAsleepUnspecified: "unspecified", HKCategoryValueSleepAnalysisAwake: "awake" };
+const DISTANCE = new Set(["HKQuantityTypeIdentifierDistanceWalkingRunning", "HKQuantityTypeIdentifierDistanceCycling",
+  "HKQuantityTypeIdentifierDistanceSwimming"]);
 const ASLEEP = new Set(["HKCategoryValueSleepAnalysisAsleep", "HKCategoryValueSleepAnalysisAsleepUnspecified",
   "HKCategoryValueSleepAnalysisAsleepCore", "HKCategoryValueSleepAnalysisAsleepDeep", "HKCategoryValueSleepAnalysisAsleepREM"]);
 const AVERAGED = { HKQuantityTypeIdentifierRestingHeartRate: "restingHR",
@@ -86,6 +96,8 @@ function attr(tag, name) {
 const time = s => Date.parse(`${s.slice(0, 10)}T${s.slice(11, 19)}${s.slice(20, 23)}:${s.slice(23, 25)}`);
 const kcal = (value, unit) => (unit === "kJ" ? value / 4.184 : value);
 const minutes = (value, unit) => (unit === "s" ? value / 60 : unit === "hr" ? value * 60 : value);
+const KM_PER = { km: 1, m: 0.001, mi: 1.609344, yd: 0.0009144, ft: 0.0003048 };
+const km = (value, unit) => (KM_PER[unit] != null && isFinite(value) ? value * KM_PER[unit] : null);
 
 /**
  * Returns { days: { "YYYY-MM-DD": { hrvMs, restingHR, heartRate, activeEnergyKcal, sleepHours } }, workouts, importedAt }.
@@ -95,7 +107,7 @@ export async function importHealthExport(file, { name = file.name ?? "", now = n
   const today = dayKey(now);
   const first = shiftKey(today, -(HISTORY_DAYS - 1));
   const roughStart = shiftKey(first, -2);            // cheap text filter before parsing dates; time zones settle it later
-  const sums = {}, energy = {}, sleep = [], workouts = [];
+  const sums = {}, energy = {}, sleep = [], staged = [], workouts = [];
   let workout = null;
 
   const add = (day, field, v) => { const d = (sums[day] ??= {}); const s = (d[field] ??= [0, 0]); s[0] += v; s[1] += 1; };
@@ -103,9 +115,17 @@ export async function importHealthExport(file, { name = file.name ?? "", now = n
   function handle(kind, tag) {
     if (kind === "/Workout") { if (workout) workouts.push(workout); workout = null; return; }
     if (kind === "WorkoutStatistics") {
-      if (workout && attr(tag, "type") === "HKQuantityTypeIdentifierActiveEnergyBurned") {
+      if (!workout) return;
+      const type = attr(tag, "type");
+      if (type === "HKQuantityTypeIdentifierActiveEnergyBurned") {
         const sum = parseFloat(attr(tag, "sum"));
         if (isFinite(sum)) workout.energyKcal = kcal(sum, attr(tag, "unit"));
+      } else if (type === "HKQuantityTypeIdentifierHeartRate") {
+        const avg = parseFloat(attr(tag, "average")), max = parseFloat(attr(tag, "maximum"));
+        if (isFinite(avg)) workout.averageHeartRate = avg;
+        if (isFinite(max)) workout.maxHeartRate = max;
+      } else if (DISTANCE.has(type) && workout.distanceKm == null) {
+        workout.distanceKm = km(parseFloat(attr(tag, "sum")), attr(tag, "unit"));
       }
       return;
     }
@@ -117,13 +137,17 @@ export async function importHealthExport(file, { name = file.name ?? "", now = n
       const total = parseFloat(attr(tag, "totalEnergyBurned"));
       workout = { id: `${start}-${type}`, name: WORKOUT_NAMES[type] ?? "Workout", start,
                   durationMinutes: minutes(parseFloat(attr(tag, "duration")), attr(tag, "durationUnit")),
-                  energyKcal: isFinite(total) ? kcal(total, attr(tag, "totalEnergyBurnedUnit")) : null };
+                  energyKcal: isFinite(total) ? kcal(total, attr(tag, "totalEnergyBurnedUnit")) : null,
+                  averageHeartRate: null, maxHeartRate: null,
+                  distanceKm: km(parseFloat(attr(tag, "totalDistance")), attr(tag, "totalDistanceUnit")) || null };   // older exports
       if (tag.endsWith("/")) { workouts.push(workout); workout = null; }
       return;
     }
     const type = attr(tag, "type");
     if (type === "HKCategoryTypeIdentifierSleepAnalysis") {
-      if (ASLEEP.has(attr(tag, "value"))) sleep.push({ start: time(startText), end: time(attr(tag, "endDate")) });
+      const value = attr(tag, "value"), start = time(startText), end = time(attr(tag, "endDate"));
+      if (ASLEEP.has(value)) sleep.push({ start, end });
+      if (STAGE[value]) staged.push({ stage: STAGE[value], start, end });
       return;
     }
     const field = AVERAGED[type];
@@ -168,8 +192,9 @@ export async function importHealthExport(file, { name = file.name ?? "", now = n
   for (const [day, fields] of Object.entries(sums)) for (const [f, [s, n]] of Object.entries(fields)) put(day, f, s / n);
   for (const [day, bySource] of Object.entries(energy)) put(day, "activeEnergyKcal", Math.max(...Object.values(bySource)));
   for (const [day, hours] of Object.entries(sleepHoursByWakeDay(sleep))) put(day, "sleepHours", hours);
+  const sleepNights = Object.fromEntries(Object.entries(sleepNightsByWakeDay(staged)).filter(([day]) => day >= first && day <= today));
   const firstMs = keyToDate(first).getTime();
-  return { days, workouts: workouts.filter(w => w.start >= firstMs).sort((a, b) => b.start - a.start), importedAt: now.getTime() };
+  return { days, sleepNights, workouts: workouts.filter(w => w.start >= firstMs).sort((a, b) => b.start - a.start), importedAt: now.getTime() };
 }
 
 // ---------- CSV of daily numbers (an alternative to the full export) ----------

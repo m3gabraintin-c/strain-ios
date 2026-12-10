@@ -216,6 +216,90 @@ export function sleepHoursByWakeDay(intervals, gapMs = 2 * 3600e3) {
   return out;
 }
 
+// ---------- sleep stages and quality (SleepQuality.swift) ----------
+
+/** Lower index wins where records overlap: a watch's stages beat a phone's plain "asleep", any asleep beats awake. */
+export const SLEEP_STAGES = ["deep", "rem", "core", "unspecified", "awake"];
+export const asleepHours = n => SLEEP_STAGES.slice(0, 4).reduce((a, k) => a + (n.hours[k] ?? 0), 0);
+export const hasStages = n => (n.hours.deep ?? 0) + (n.hours.rem ?? 0) + (n.hours.core ?? 0) > 0;
+
+/**
+ * Nights per wake day: { day: { start, end, hours: { deep, rem, core, unspecified, awake } } }.
+ * `samples`: [{ stage, start, end }] in ms. Grouped like sleepHoursByWakeDay; awake time counts only inside a sleep.
+ */
+export function sleepNightsByWakeDay(samples, gapMs = 2 * 3600e3) {
+  const events = [];
+  for (const x of samples) if (x.end > x.start) events.push([x.start, SLEEP_STAGES.indexOf(x.stage), 1], [x.end, SLEEP_STAGES.indexOf(x.stage), -1]);
+  events.sort((a, b) => a[0] - b[0]);
+  const active = SLEEP_STAGES.map(() => 0), segments = [];
+  for (let i = 0; i < events.length;) {
+    const t = events[i][0];
+    while (i < events.length && events[i][0] === t) { active[events[i][1]] += events[i][2]; i++; }
+    const win = active.findIndex(c => c > 0);
+    if (i < events.length && win >= 0) segments.push({ stage: SLEEP_STAGES[win], start: t, end: events[i][0] });
+  }
+  const sleeps = [];
+  for (const g of segments) {
+    if (g.stage === "awake") continue;
+    const last = sleeps[sleeps.length - 1], h = (g.end - g.start) / 3600e3;
+    if (last && g.start - last.end <= gapMs) { last.end = g.end; last.hours[g.stage] = (last.hours[g.stage] ?? 0) + h; }
+    else sleeps.push({ start: g.start, end: g.end, hours: { [g.stage]: h } });
+  }
+  for (const g of segments) {
+    if (g.stage !== "awake") continue;
+    const s = sleeps.find(s => g.start >= s.start && g.end <= s.end);
+    if (s) s.hours.awake = (s.hours.awake ?? 0) + (g.end - g.start) / 3600e3;
+  }
+  const out = {};
+  for (const s of sleeps) {
+    const k = dayKey(new Date(s.end)), n = out[k];
+    if (!n) { out[k] = s; continue; }
+    n.start = Math.min(n.start, s.start); n.end = Math.max(n.end, s.end);
+    for (const [st, v] of Object.entries(s.hours)) n.hours[st] = (n.hours[st] ?? 0) + v;
+  }
+  return out;
+}
+
+/** The thresholds behind the sleep quality score (SleepQualityRules). Deep and REM: share of asleep time. */
+export const SLEEP_RULES = { durationWeight: 0.4, deepWeight: 0.2, remWeight: 0.2, continuityWeight: 0.2,
+  deepShare: [0.13, 0.23], remShare: [0.20, 0.25], goodEfficiency: 0.90, poorEfficiency: 0.70 };
+
+const shareScore = (share, [low]) => (share >= low ? 100 : clamp(share / low * 100));
+
+/** SleepQuality.assess: { score, word, parts: [{ name, weight, score, detail }], feeling, notes, usesStages }. */
+export function sleepQuality(night, targetHours, r = SLEEP_RULES) {
+  const asleep = asleepHours(night), staged = hasStages(night), parts = [], notes = [];
+  const pct = x => `${fmt(x * 100, 0)}%`;
+  parts.push({ name: "Duration", weight: r.durationWeight, score: clamp(asleep / targetHours * 100),
+               detail: `${fmt(asleep, 1)} h of your ${fmt(targetHours, 1)} h target` });
+  if (asleep < targetHours - 1) notes.push(`About ${fmt(targetHours - asleep, 1)} h short of your target.`);
+  if (staged && asleep > 0) {
+    const deep = (night.hours.deep ?? 0) / asleep, rem = (night.hours.rem ?? 0) / asleep;
+    parts.push({ name: "Deep sleep", weight: r.deepWeight, score: shareScore(deep, r.deepShare),
+                 detail: `${pct(deep)} of sleep, typical ${pct(r.deepShare[0])}–${pct(r.deepShare[1])}` });
+    parts.push({ name: "REM sleep", weight: r.remWeight, score: shareScore(rem, r.remShare),
+                 detail: `${pct(rem)} of sleep, typical ${pct(r.remShare[0])}–${pct(r.remShare[1])}` });
+    if (deep < r.deepShare[0]) notes.push("Less deep sleep than typical, so your body may feel less recovered.");
+    if (rem < r.remShare[0]) notes.push("Less REM sleep than typical, so focus and mood may feel a bit off.");
+  }
+  const awake = night.hours.awake ?? 0;
+  if (staged || awake > 0) {
+    const eff = asleep / Math.max(asleep + awake, Number.MIN_VALUE);
+    parts.push({ name: "Unbroken sleep", weight: r.continuityWeight,
+                 score: clamp((eff - r.poorEfficiency) / (r.goodEfficiency - r.poorEfficiency) * 100),
+                 detail: `${fmt(awake * 60, 0)} min awake, ${pct(eff)} of the night asleep` });
+    if (eff < r.goodEfficiency) notes.push(`Broken sleep: ${fmt(awake * 60, 0)} minutes awake.`);
+  }
+  const score = parts.reduce((a, p) => a + p.score * p.weight, 0) / parts.reduce((a, p) => a + p.weight, 0);
+  const feeling = score >= 80 ? "You should feel well rested."
+    : score >= 60 ? "Mostly rested. You may be a little slow to get going."
+    : score >= 40 ? "You'll likely feel somewhat tired today."
+    : "Expect to feel tired. Go easier and aim for an earlier night.";
+  if (!staged) notes.push("No sleep stages were recorded, so this is based on how long you slept. An Apple Watch worn to bed records stages.");
+  const word = score >= 80 ? "Good" : score >= 60 ? "Fair" : score >= 40 ? "Light" : "Poor";
+  return { score, word, parts, feeling, notes, usesStages: staged };
+}
+
 // ---------- display helpers (DesignSystem.swift) ----------
 
 /** Mean and sample SD (null below two values), or null with no values. */

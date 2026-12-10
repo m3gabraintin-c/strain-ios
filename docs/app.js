@@ -129,7 +129,7 @@ const firstWeekday = (() => {
 
 const METRICS = {
   sleep: { field: "sleepHours", title: "Sleep", short: "Sleep", unit: "h", digits: 1, color: "sleep", polarity: 1, glyph: "☾", what: "sleep",
-    about: "Asleep time only (core, deep, REM and unspecified asleep), not time in bed. Overlapping records from iPhone and Apple Watch are merged, and each night counts for the day you wake up. Nights you type in the check-in use your number. Sleep is 30% of recovery: hours ÷ your sleep target × 100." },
+    about: "Asleep time only (core, deep, REM and unspecified asleep), not time in bed. Overlapping records from iPhone and Apple Watch are merged, and each night counts for the day you wake up. Nights you type in the check-in use your number. Sleep is 30% of recovery: hours ÷ your sleep target × 100. The stage breakdown and sleep quality score are shown for you to read; they don't change the recovery score." },
   restingHR: { field: "restingHR", title: "Resting heart rate", short: "Resting HR", unit: "bpm", digits: 0, color: "heart", polarity: -1, glyph: "♥", what: "resting heart rate",
     about: "Apple Watch's daily resting heart rate. Lower than your usual tends to mean better recovery. It is 30% of recovery: 50 at your 28-day average, ±25 per standard deviation, inverted." },
   hrv: { field: "hrvMs", title: "Heart rate variability", short: "HRV", unit: "ms", digits: 0, color: "hrv", polarity: 1, glyph: "∿", what: "heart rate variability",
@@ -517,6 +517,7 @@ function metricDetail(m, range) {
   const entries = Object.entries(values), base = E.baseline(entries.map(([, v]) => v));
   const kids = [
     segmented([[7, "7 days"], [28, "28 days"], [90, "90 days"]], range, v => replaceSheet(() => metricDetail(m, v)), "Range"),
+    m === METRICS.sleep && sleepNightCard(() => replaceSheet(() => metricDetail(m, range))),
     card(header(m.title, { color: m.color, glyph: m.glyph }),
       entries.length ? chart({ keys, values, color: m.color, bars: m.bars, band: m.bars ? null : base, axes: true, height: 220, format: v => mf(m, v), label: m.title,
                                hint: "Tap a day to see its value. Tap it again to clear." + (m.bars ? "" : " Shaded band: your usual range.") })
@@ -817,33 +818,213 @@ function renderTrends() {
         header("Load ratio", { color: "load", glyph: "◔", chevron: true })),
       loadChart(keys, 190),
       caption("Higher of activity and strength ratio, from complete days before each date.")),
-    workoutsCard(keys[0]),
   ];
 }
 
-function workoutsCard(fromKey) {
-  const from = E.keyToDate(fromKey).getTime();
-  const list = workouts().filter(w => w.start >= from), longest = Math.max(1, ...list.map(w => w.durationMinutes || 0));
-  return card(header("Apple Watch workouts", { color: "recovery", glyph: "🏃", trailing: list.length ? `${list.length} in range` : null }),
-    !workouts().length ? noDataHelp("workouts") : !list.length && caption("No workouts in this range."),
-    h("div", { class: "list" }, list.map(w => h("button", { class: "item", type: "button", onclick: () => openSheet("Workout", () => workoutDetail(w, longest)),
-        "aria-label": `${w.name}, ${shortDate(w.start)}, ${durationText(w.durationMinutes)}. Shows details` },
-      h("span", { class: "grow" }, h("b", { style: "font-size:.9rem" }, w.name),
-        h("div", { class: "bar", style: `--c:var(--recovery);width:${Math.max(4, w.durationMinutes / longest * 100)}%`, "aria-hidden": "true" }),
-        h("small", null, [`${shortDate(w.start)} ${timeText(w.start)}`, durationText(w.durationMinutes), w.energyKcal != null && formatted(w.energyKcal, 0, "kcal")].filter(Boolean).join(" · "))),
-      h("span", { class: "chev", "aria-hidden": "true" }, "›")))));
+// ============================================================ Workouts (WorkoutsScreen.swift)
+
+let workoutsView = "history";
+function renderWorkouts() {
+  return [segmented([["history", "History"], ["progress", "Progress"]], workoutsView, v => { workoutsView = v; refresh(); }, "Show"),
+          workoutsView === "progress" ? renderProgress() : workoutHistory()];
 }
 
-function workoutDetail(w, longest) {
+/** Emoji for a workout name (workoutSymbol in DesignSystem.swift). */
+function workoutGlyph(name) {
+  const n = name.toLowerCase();
+  const map = [["run", "🏃"], ["walk", "🚶"], ["hik", "🥾"], ["cycl", "🚴"], ["swim", "🏊"], ["strength", "🏋"], ["yoga", "🧘"], ["danc", "💃"],
+               ["tennis", "🎾"], ["row", "🚣"], ["climb", "🧗"], ["box", "🥊"], ["ski", "⛷"], ["football", "⚽"], ["basketball", "🏀"]];
+  return map.find(([k]) => n.includes(k))?.[1] ?? "💪";
+}
+
+function workoutHistory() {
+  const entries = [...workouts().map(w => ({ w, date: w.start })),
+                   ...db.sessions.filter(x => x.sets.length).map(x => ({ session: x, date: refToMs(x.date) }))].sort((a, b) => b.date - a.date);
+  const imp = health.imported;
+  if (!entries.length) return card(header("No workouts yet", { color: "recovery", glyph: "🏃" }),
+    caption("Workouts from your Apple Health import (for example from an Apple Watch or the Fitness app) and strength sessions you log here show up in this list."),
+    !imp && h("button", { class: "btn", type: "button", onclick: () => openSheet("Import from Apple Health", importSheet) }, "Import from Apple Health"));
+  const longest = Math.max(1, ...workouts().map(w => w.durationMinutes || 0));
+  const months = new Map();
+  for (const e of entries) {
+    const d = new Date(e.date), k = `${d.getFullYear()}-${d.getMonth()}`;
+    if (!months.has(k)) months.set(k, []);
+    months.get(k).push(e);
+  }
+  const row = e => {
+    if (e.w) {
+      const w = e.w;
+      return h("button", { class: "item", type: "button", onclick: () => openSheet("Workout", () => workoutDetail(w, longest)),
+          "aria-label": `${w.name}, ${shortDate(w.start)}, ${durationText(w.durationMinutes)}. Shows details` },
+        h("span", { class: "chip-icon", style: "--c:var(--recovery)", "aria-hidden": "true" }, workoutGlyph(w.name)),
+        h("span", { class: "grow" }, h("b", { style: "font-size:.9rem" }, w.name), h("small", null, `${dayText(E.dayKey(new Date(w.start)))} ${timeText(w.start)}`),
+          h("small", null, [durationText(w.durationMinutes), w.energyKcal != null && formatted(w.energyKcal, 0, "kcal"),
+                            w.averageHeartRate != null && `avg ${formatted(w.averageHeartRate, 0, "bpm")}`].filter(Boolean).join(" · "))),
+        h("span", { class: "chev", "aria-hidden": "true" }, "›"));
+    }
+    const x = e.session, names = [...new Set(x.sets.map(t => exById(t.exerciseID)?.name).filter(Boolean))].sort().slice(0, 3).join(", ");
+    return h("button", { class: "item", type: "button", onclick: () => openSheet("Strength session", () => strengthDetail(x.id)),
+        "aria-label": `Strength session, ${shortDate(e.date)}, ${plural(x.sets.length, "set")}. Shows details` },
+      h("span", { class: "chip-icon", style: "--c:var(--strength)", "aria-hidden": "true" }, "🏋"),
+      h("span", { class: "grow" }, h("b", { style: "font-size:.9rem" }, "Strength session"), h("small", null, `${dayText(sessionDay(x))} ${timeText(e.date)}`),
+        h("small", null, [x.durationMinutes != null && durationText(x.durationMinutes), plural(x.sets.length, "set"), names].filter(Boolean).join(" · "))),
+      h("span", { class: "chev", "aria-hidden": "true" }, "›"));
+  };
   return [
-    card(h("div", { class: "stack", style: "gap:6px;align-items:center;text-align:center" }, h("span", { style: "font-size:2.6rem", "aria-hidden": "true" }, "🏃"),
+    [...months.values()].map(items => [
+      h("h2", { class: "section-title" }, `${new Date(items[0].date).toLocaleDateString(undefined, { month: "long", year: "numeric" })} · ${plural(items.length, "workout")}`),
+      card(h("div", { class: "list" }, items.map(row)))]),
+    imp ? caption(`Apple Health workouts from your import on ${shortDate(imp.importedAt)}, covering the ${HISTORY_DAYS} days before it. Import again for newer ones.`)
+        : caption("Import from Apple Health (Settings) to add workouts from your Apple Watch or the Fitness app."),
+  ];
+}
+
+const paceText = minPerKm => { const m = Math.floor(minPerKm), sec = Math.round((minPerKm - m) * 60); return sec === 60 ? `${m + 1}:00 /km` : `${m}:${String(sec).padStart(2, "0")} /km`; };
+
+function workoutDetail(w, longest) {
+  const km = w.distanceKm > 0 ? w.distanceKm : null;
+  return [
+    card(h("div", { class: "stack", style: "gap:6px;align-items:center;text-align:center" }, h("span", { style: "font-size:2.6rem", "aria-hidden": "true" }, workoutGlyph(w.name)),
       h("span", { class: "big" }, w.name), caption(longDate(w.start)))),
     card(h("div", { class: "tiles" },
       tile("Time", `${timeText(w.start)} – ${timeText(w.start + w.durationMinutes * 60e3)}`), tile("Duration", durationText(w.durationMinutes)),
       tile("Active energy", w.energyKcal != null ? formatted(w.energyKcal, 0, "kcal") : "Not recorded"),
-      w.energyKcal != null && w.durationMinutes > 0 && tile("Per minute", formatted(w.energyKcal / w.durationMinutes, 1, "kcal"))),
-      caption("Duration compared with your longest workout in this range"),
+      w.energyKcal != null && w.durationMinutes > 0 && tile("Per minute", formatted(w.energyKcal / w.durationMinutes, 1, "kcal")),
+      tile("Average heart rate", w.averageHeartRate != null ? formatted(w.averageHeartRate, 0, "bpm") : "Not recorded"),
+      tile("Highest heart rate", w.maxHeartRate != null ? formatted(w.maxHeartRate, 0, "bpm") : "Not recorded"),
+      km && tile("Distance", formatted(km, 2, "km")),
+      km && w.durationMinutes > 0 && tile("Pace", paceText(w.durationMinutes / km))),
+      caption("Heart rate and distance appear when the device that recorded the workout measured them, usually an Apple Watch. Imports made before this version don't include them; import again to add them."),
+      caption("Duration compared with your longest workout"),
       h("div", { class: "bar-track", "aria-hidden": "true" }, h("div", { style: `width:${Math.max(3, w.durationMinutes / longest * 100)}%` }))),
+  ];
+}
+
+/** A logged strength session: totals, then sets grouped by exercise (StrengthSessionDetailView). */
+function strengthDetail(id) {
+  const session = db.sessions.find(x => x.id === id);
+  if (!session) return caption("This session was deleted.");
+  const sets = [...session.sets].sort((a, b) => a.createdAt - b.createdAt), groups = new Map();
+  for (const x of sets) {
+    const name = exById(x.exerciseID)?.name ?? "Deleted exercise";
+    if (!groups.has(name)) groups.set(name, []);
+    groups.get(name).push(x);
+  }
+  const load = sessionLoad(session);
+  return [
+    card(h("div", { class: "stack", style: "gap:6px;align-items:center;text-align:center" }, h("span", { style: "font-size:2.6rem", "aria-hidden": "true" }, "🏋"),
+      h("span", { class: "big" }, "Strength session"), caption(`${longDate(refToMs(session.date))}, ${timeText(refToMs(session.date))}`))),
+    card(h("div", { class: "tiles" },
+      tile("Duration", session.durationMinutes != null ? durationText(session.durationMinutes) : "Not entered"),
+      tile("Effort", session.effort != null ? `${session.effort} of 10` : "Not entered"),
+      tile("Sets", String(sets.length), plural(groups.size, "exercise")),
+      tile("Reps", String(sets.reduce((a, x) => a + x.reps, 0))),
+      tile("Strength load", load != null ? num(load, 0) : "Not available", "minutes × effort")),
+      load == null && caption("Add duration and effort (Edit session, below) so this session counts toward training load.")),
+    [...groups].map(([name, xs]) => card(header(name, { color: "strength", glyph: "🏋", trailing: plural(xs.length, "set") }),
+      h("div", { class: "list" }, xs.map((x, i) => h("div", { class: "item", style: "cursor:default" },
+        h("span", { class: "grow" }, h("span", { style: "color:var(--muted)" }, `Set ${i + 1}`), x.note && h("small", null, x.note)),
+        h("span", { style: "font-variant-numeric:tabular-nums" }, `${x.reps} reps · ${weightText(x)}`)))))),
+    h("button", { class: "btn wide", type: "button", onclick: () => openSheet("Session", () => sessionEditor(id)) }, "Edit session"),
+  ];
+}
+
+// ============================================================ sleep stages (SleepViews.swift)
+
+const STAGE_INFO = {
+  deep: ["Deep", "var(--deep)", "Physical recovery and repair."],
+  rem: ["REM", "var(--hrv)", "Dreaming; memory, learning and mood."],
+  core: ["Core", "var(--sleep)", "Light sleep, most of the night."],
+  unspecified: ["Asleep (no stage)", "color-mix(in srgb, var(--sleep) 50%, transparent)", "Asleep, stage not recorded."],
+  awake: ["Awake", "var(--energy)", "Awake between sleep."],
+};
+const hoursText = hrs => durationText(hrs * 60);
+let nightShown = null;
+
+/** One night's stages and quality score, with buttons to step through earlier nights. */
+function sleepNightCard(rerender) {
+  const nights = health.imported?.sleepNights, head = t => header(t, { color: "sleep", glyph: "🛏" });
+  if (!nights) return card(head("Sleep stages"), caption(health.imported
+    ? "Import your Apple Health export again to see time in each sleep stage and a sleep quality score. Imports made before this version didn't keep stages."
+    : "Import your Apple Health export (Settings) to see time in each sleep stage and a sleep quality score. Sleep hours typed in a check-in have no stages."));
+  const days = Object.keys(nights).sort();
+  if (!days.length) return card(head("Sleep stages"), caption("No sleep in your Health export. Wear your Apple Watch to bed, or use the Sleep feature in the Health app, then export again."));
+  const day = nights[nightShown] ? nightShown : days[days.length - 1], i = days.indexOf(day), n = nights[day];
+  const q = E.sleepQuality(n, sleepTarget()), asleep = E.asleepHours(n);
+  const stages = E.SLEEP_STAGES.filter(k => (n.hours[k] ?? 0) > 0), total = stages.reduce((a, k) => a + n.hours[k], 0);
+  const go = d => { nightShown = d; rerender(); };
+  const r = E.SLEEP_RULES, pct = x => `${Math.round(x * 100)}%`;
+  const score = Math.round(q.score);
+  return card(
+    h("div", { class: "night-head" }, head(day === today() ? "Last night" : `Night ending ${dayText(day)}`),
+      h("button", { class: "btn round", type: "button", "aria-label": "Earlier night", disabled: i === 0, onclick: () => go(days[i - 1]) }, "‹"),
+      h("button", { class: "btn round", type: "button", "aria-label": "Later night", disabled: i === days.length - 1, onclick: () => go(days[i + 1]) }, "›")),
+    h("div", { class: "row", style: "flex-wrap:nowrap;gap:16px", role: "group",
+               "aria-label": `Sleep quality ${score} of 100, ${q.word}. ${hoursText(asleep)} asleep. ${q.feeling}` },
+      ring(q.score / 100, E.band(q.score), 84, 9, [h("b", { class: "big" }, String(score)), h("small", { style: "color:var(--muted)" }, q.word)]),
+      h("div", { class: "stack", style: "gap:4px", "aria-hidden": "true" }, h("b", null, `${hoursText(asleep)} asleep`),
+        caption(`${timeText(n.start)} – ${timeText(n.end)}`), h("span", null, q.feeling))),
+    h("div", { class: "stage-bar", "aria-hidden": "true" }, stages.map(k => h("i", { style: `flex:${n.hours[k] / total};background:${STAGE_INFO[k][1]}` }))),
+    h("div", { class: "list" }, stages.map(k => h("div", { class: "item", style: "cursor:default" },
+      h("span", { class: "dot", style: `background:${STAGE_INFO[k][1]}`, "aria-hidden": "true" }),
+      h("span", { class: "grow" }, h("b", { style: "font-size:.9rem" }, STAGE_INFO[k][0]), h("small", null, STAGE_INFO[k][2])),
+      h("span", { style: "text-align:right;font-variant-numeric:tabular-nums" }, hoursText(n.hours[k]),
+        k !== "awake" && h("small", { style: "display:block;color:var(--muted)" }, pct(n.hours[k] / Math.max(asleep, 0.01))))))),
+    q.notes.map(t => caption(`ⓘ ${t}`)),
+    h("details", null, h("summary", null, "How the score works"),
+      h("div", { class: "list" }, q.parts.map(p => h("div", { class: "item", style: "cursor:default" },
+        h("span", { class: "grow" }, h("b", { style: "font-size:.9rem" }, p.name), h("small", null, p.detail)),
+        h("b", { style: "font-variant-numeric:tabular-nums" }, String(Math.round(p.score)))))),
+      caption(q.usesStages
+        ? `Duration ${pct(r.durationWeight)}, deep sleep ${pct(r.deepWeight)}, REM ${pct(r.remWeight)} and unbroken sleep ${pct(r.continuityWeight)}. Deep and REM score 100 at or above the low end of their typical share and fall in a straight line to 0 below it. Unbroken sleep scores 100 when at least ${pct(r.goodEfficiency)} of the night is asleep, 0 at ${pct(r.poorEfficiency)}. Typical ranges vary from person to person. This score doesn't change your recovery score, which uses duration.`
+        : "Without stages, only duration counts: asleep hours ÷ your sleep target. With an Apple Watch worn to bed, deep sleep, REM and time awake count too.")));
+}
+
+// ============================================================ exercise catalog (ExerciseCatalog.swift)
+
+const W = "weighted", B = "bodyweight";
+const CATALOG = [
+  ["Chest", [["Push-ups", B], ["Bench press", W], ["Incline bench press", W], ["Dumbbell bench press", W, true], ["Dumbbell flyes", W, true], ["Dips", B]]],
+  ["Back", [["Pull-ups", B], ["Chin-ups", B], ["Inverted rows", B], ["Barbell rows", W], ["Dumbbell rows", W, true], ["Lat pulldown", W], ["Seated cable row", W], ["Deadlift", W]]],
+  ["Legs", [["Squats", B], ["Back squat", W], ["Front squat", W], ["Goblet squat", W], ["Lunges", B], ["Dumbbell lunges", W, true], ["Bulgarian split squats", B],
+            ["Romanian deadlift", W], ["Leg press", W], ["Hip thrust", W], ["Glute bridges", B], ["Calf raises", B], ["Step-ups", B]]],
+  ["Shoulders", [["Overhead press", W], ["Dumbbell shoulder press", W, true], ["Lateral raises", W, true], ["Face pulls", W], ["Pike push-ups", B]]],
+  ["Arms", [["Bicep curls", W, true], ["Hammer curls", W, true], ["Barbell curls", W], ["Tricep extensions", W], ["Tricep pushdowns", W], ["Diamond push-ups", B]]],
+  ["Core", [["Sit-ups", B], ["Crunches", B], ["Hanging leg raises", B], ["Russian twists", B], ["Ab wheel rollouts", B], ["Mountain climbers", B]]],
+  ["Full body", [["Burpees", B], ["Kettlebell swings", W], ["Thrusters", W], ["Clean and press", W], ["Farmer's carry (steps)", W, true], ["Box jumps", B]]],
+];
+let catalogSearch = "";
+
+/** Search and tick exercises from the list, or make your own. Unticking archives, so past sets are kept. */
+function catalogSheet() {
+  const sections = [];
+  const filter = () => {
+    const q = catalogSearch.trim().toLowerCase();
+    for (const sec of sections) {
+      let any = false;
+      for (const row of sec.querySelectorAll("[data-name]")) { row.hidden = !!q && !row.dataset.name.includes(q); any ||= !row.hidden; }
+      sec.hidden = !any;
+    }
+  };
+  const search = h("input", { type: "search", placeholder: "Search exercises", "aria-label": "Search exercises", value: catalogSearch,
+                              oninput: e => { catalogSearch = e.target.value; filter(); } });
+  for (const [group, items] of CATALOG) sections.push(card(h("h3", null, group), h("div", { class: "list" }, items.map(([name, kind, perArm = false]) => {
+    const e = db.exercises.find(x => x.name.trim().toLowerCase() === name.toLowerCase() && x.kind === kind), active = !!e && !e.isArchived;
+    return h("button", { class: "item", type: "button", "data-name": name.toLowerCase(), "aria-pressed": String(active),
+                         onclick: () => {
+                           if (e) e.isArchived = active;
+                           else db.exercises.push({ id: uuid(), createdAt: nowRef(), isArchived: false, name, kind, perArm });
+                           changed();
+                         } },
+      h("span", { class: "grow" }, h("span", null, name), h("small", null, (kind === W ? "Weighted" : "Bodyweight") + (perArm ? ", per arm" : ""))),
+      h("span", { class: "tick", "aria-hidden": "true" }, active ? "✓" : ""));
+  }))));
+  filter();
+  return [
+    search,
+    h("button", { class: "btn wide", type: "button", onclick: () => openSheet("New exercise", () => exerciseEditor(null)) }, "+ Make your own exercise"),
+    sections,
+    caption("Ticking adds an exercise to your list. Unticking archives it, so past sets are kept."),
   ];
 }
 
@@ -954,7 +1135,7 @@ function importSheet() {
       h("li", null, "Tap your picture (top right), then ", h("b", null, "Export All Health Data"), ", then ", h("b", null, "Export"), ". It can take a few minutes."),
       h("li", null, "Choose ", h("b", null, "Save to Files"), "."),
       h("li", null, "Come back here, tap ", h("b", null, "Choose export file"), " and pick ", h("b", null, "export.zip"), ".")),
-      caption(`Strain reads the last ${HISTORY_DAYS} days of sleep, heart rate, resting heart rate, HRV, active energy and workouts. The file is read inside this browser and never uploaded. Import again whenever you want newer numbers; it replaces the previous import.`)),
+      caption(`Strain reads the last ${HISTORY_DAYS} days of sleep (with sleep stages), heart rate, resting heart rate, HRV, active energy and workouts (with heart rate and distance). The file is read inside this browser and never uploaded. Import again whenever you want newer numbers; it replaces the previous import.`)),
     h("button", { class: "btn primary wide", type: "button", onclick: () => $("health-file").click() }, "Choose export file"),
     card(h("h3", null, "Quicker: a CSV of daily numbers"),
       h("p", null, "Instead of the full export, you can import a small CSV file with one row per day. Columns (any of them, in any order):"),
@@ -1015,7 +1196,7 @@ function exercisesSheet() {
       e.isArchived ? "Restore" : "Archive"));
   const active = db.exercises.filter(e => !e.isArchived), archived = db.exercises.filter(e => e.isArchived);
   return [
-    h("button", { class: "btn primary wide", type: "button", onclick: () => openSheet("New exercise", () => exerciseEditor(null)) }, "+ Add exercise"),
+    h("button", { class: "btn primary wide", type: "button", onclick: () => openSheet("Add exercises", catalogSheet) }, "+ Add exercise"),
     card(h("h3", null, "Active"), h("div", { class: "list" }, active.map(row)), !active.length && caption("None.")),
     archived.length > 0 && card(h("h3", null, "Archived"), h("div", { class: "list" }, archived.map(row)), caption("Archiving keeps all past sets.")),
   ];
@@ -1119,10 +1300,17 @@ function merge(b) {
   }
   if (finite(b.sleepTargetHours)) db.sleepTargetHours = b.sleepTargetHours;
   const wh = b.webHealth;
+  // Old backups have no stages (undefined: the sleep card then asks for a new import).
+  const cleanNights = n => n && typeof n === "object" ? Object.fromEntries(Object.entries(n)
+    .filter(([k, v]) => /^\d{4}-\d{2}-\d{2}$/.test(k) && finite(v?.start) && finite(v?.end) && v.hours && typeof v.hours === "object")
+    .map(([k, v]) => [k, { start: v.start, end: v.end, hours: Object.fromEntries(E.SLEEP_STAGES.filter(st => finite(v.hours[st]) && v.hours[st] >= 0).map(st => [st, v.hours[st]])) }])) : undefined;
   if (wh?.imported?.days && finite(wh.imported.importedAt) && (!health.imported || wh.imported.importedAt > health.imported.importedAt)) {
     health.imported = { days: cleanDays(wh.imported.days), importedAt: wh.imported.importedAt,
       workouts: (Array.isArray(wh.imported.workouts) ? wh.imported.workouts : []).filter(w => typeof w?.name === "string" && finite(w.start) && finite(w.durationMinutes))
-        .map(w => ({ id: String(w.id), name: w.name, start: w.start, durationMinutes: w.durationMinutes, energyKcal: finite(w.energyKcal) ? w.energyKcal : null })) };
+        .map(w => ({ id: String(w.id), name: w.name, start: w.start, durationMinutes: w.durationMinutes, energyKcal: finite(w.energyKcal) ? w.energyKcal : null,
+                     averageHeartRate: finite(w.averageHeartRate) ? w.averageHeartRate : null, maxHeartRate: finite(w.maxHeartRate) ? w.maxHeartRate : null,
+                     distanceKm: finite(w.distanceKm) ? w.distanceKm : null })),
+      sleepNights: cleanNights(wh.imported.sleepNights) };
   }
   if (wh?.manual) Object.assign(health.manual, cleanDays(wh.manual));
   for (const c of b.checkIns ?? []) {
@@ -1158,9 +1346,10 @@ async function shareLink() {
 
 // ============================================================ routing
 
-const TABS = { today: ["Today", renderToday], log: ["Log", renderLog], progress: ["Progress", renderProgress], trends: ["Trends", renderTrends], settings: ["Settings", renderSettings] };
+const TABS = { today: ["Today", renderToday], log: ["Log", renderLog], workouts: ["Workouts", renderWorkouts], trends: ["Trends", renderTrends], settings: ["Settings", renderSettings] };
 let shownTab = null, updateReady = false;   // updateReady: see "updates for everyone"
 function refresh() {
+  if (location.hash === "#progress") { workoutsView = "progress"; history.replaceState(null, "", "#workouts"); }   // old links and bookmarks
   const tab = TABS[location.hash.slice(1)] ? location.hash.slice(1) : "today";
   const [title, render] = TABS[tab];
   $("title").textContent = title;

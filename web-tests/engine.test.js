@@ -35,6 +35,24 @@ test("sleep merging matches Swift", () => {
   }
 });
 
+test("sleep stages and quality match Swift", () => {
+  for (const c of golden.stages) {
+    const got = E.sleepNightsByWakeDay(c.samples);
+    assert.deepEqual(Object.keys(got).sort(), Object.keys(c.expected).sort());
+    for (const [k, x] of Object.entries(c.expected)) {
+      const n = got[k], q = E.sleepQuality(n, c.target);
+      assert.equal(n.start, x.start); assert.equal(n.end, x.end);
+      assert.deepEqual(Object.keys(n.hours).sort(), Object.keys(x.hours).sort(), `${k} stages`);
+      for (const st in x.hours) near(n.hours[st], x.hours[st], `${k} ${st}`);
+      near(q.score, x.score, `${k} score`);
+      assert.equal(q.word, x.word); assert.equal(q.feeling, x.feeling);
+      assert.deepEqual(q.notes, x.notes, `${k} notes`);
+      assert.deepEqual(q.parts.map(p => p.detail), x.parts.map(p => p.detail), `${k} details`);
+      q.parts.forEach((p, i) => near(p.score, x.parts[i].score, `${k} ${p.name}`));
+    }
+  }
+});
+
 test("progress maths matches Swift", () => {
   for (const c of golden.progress) {
     assert.deepEqual(E.best(c.sets, c.repsFirst), c.best);

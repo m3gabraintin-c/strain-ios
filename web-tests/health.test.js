@@ -23,11 +23,15 @@ const xml = [
   `<Record type="HKCategoryTypeIdentifierSleepAnalysis" sourceName="Watch" startDate="2026-03-08 23:00:00 +0000" endDate="2026-03-09 03:00:00 +0000" value="HKCategoryValueSleepAnalysisAsleepCore"/>`,
   `<Record type="HKCategoryTypeIdentifierSleepAnalysis" sourceName="iPhone" startDate="2026-03-09 02:00:00 +0000" endDate="2026-03-09 06:30:00 +0000" value="HKCategoryValueSleepAnalysisAsleepUnspecified"/>`,
   `<Record type="HKCategoryTypeIdentifierSleepAnalysis" sourceName="Watch" startDate="2026-03-08 22:00:00 +0000" endDate="2026-03-09 07:00:00 +0000" value="HKCategoryValueSleepAnalysisInBed"/>`,
+  `<Record type="HKCategoryTypeIdentifierSleepAnalysis" sourceName="Watch" startDate="2026-03-09 06:30:00 +0000" endDate="2026-03-09 06:45:00 +0000" value="HKCategoryValueSleepAnalysisAwake"/>`,
+  `<Record type="HKCategoryTypeIdentifierSleepAnalysis" sourceName="Watch" startDate="2026-03-09 06:45:00 +0000" endDate="2026-03-09 07:00:00 +0000" value="HKCategoryValueSleepAnalysisAsleepREM"/>`,
   // Too old: outside the 120 days.
   rec("HKQuantityTypeIdentifierRestingHeartRate", "2025-01-01 08:00:00 +0000", "2025-01-01 08:00:00 +0000", "99"),
   `<Workout workoutActivityType="HKWorkoutActivityTypeRunning" duration="0.5" durationUnit="hr" startDate="2026-03-09 17:00:00 +0000" endDate="2026-03-09 17:30:00 +0000">`,
   ` <WorkoutEvent type="HKWorkoutEventTypeSegment" date="2026-03-09 17:00:00 +0000"/>`,
   ` <WorkoutStatistics type="HKQuantityTypeIdentifierActiveEnergyBurned" startDate="2026-03-09 17:00:00 +0000" endDate="2026-03-09 17:30:00 +0000" sum="320" unit="kcal"/>`,
+  ` <WorkoutStatistics type="HKQuantityTypeIdentifierHeartRate" startDate="2026-03-09 17:00:00 +0000" endDate="2026-03-09 17:30:00 +0000" average="142" minimum="90" maximum="171" unit="count/min"/>`,
+  ` <WorkoutStatistics type="HKQuantityTypeIdentifierDistanceWalkingRunning" startDate="2026-03-09 17:00:00 +0000" endDate="2026-03-09 17:30:00 +0000" sum="3.1" unit="mi"/>`,
   `</Workout>`,
   `<Workout workoutActivityType="HKWorkoutActivityTypeKickboxing" duration="20" durationUnit="min" totalEnergyBurned="150" totalEnergyBurnedUnit="kcal" startDate="2026-03-07 17:00:00 +0000" endDate="2026-03-07 17:20:00 +0000"/>`,
   "<!-- " + "x".repeat(1.5e6) + " -->",   // pushes later records past the first scan, across chunk boundaries
@@ -55,9 +59,13 @@ function check(r) {
   assert.equal(d["2026-03-09"].hrvMs, 48.5);
   assert.equal(d["2026-03-08"].heartRate, 70);
   assert.ok(Math.abs(d["2026-03-09"].activeEnergyKcal - 400) < 1e-9);   // Watch 300 + 100 (418.4 kJ); iPhone's 250 is a smaller source
-  assert.equal(d["2026-03-09"].sleepHours, 7.5);                         // 23:00-06:30 merged, in-bed ignored
+  assert.equal(d["2026-03-09"].sleepHours, 7.75);                        // 23:00-06:30 merged plus REM 06:45-07:00, in-bed ignored
+  // Stages: the Watch's core beats the iPhone's plain asleep where they overlap; awake inside the night counts.
+  assert.deepEqual(r.sleepNights["2026-03-09"].hours, { core: 4, unspecified: 3.5, awake: 0.25, rem: 0.25 });
   assert.ok(!Object.values(d).some(x => x.restingHR === 99));
-  assert.deepEqual(r.workouts.map(w => [w.name, w.durationMinutes, w.energyKcal]), [["Running", 30, 320], ["Workout", 20, 150]]);
+  assert.deepEqual(r.workouts.map(w => [w.name, w.durationMinutes, w.energyKcal, w.averageHeartRate, w.maxHeartRate]),
+    [["Running", 30, 320, 142, 171], ["Kickboxing", 20, 150, null, null]]);
+  assert.ok(Math.abs(r.workouts[0].distanceKm - 4.988966) < 1e-5 && r.workouts[1].distanceKm === null);
 }
 
 test("reads export.zip", async () => {
