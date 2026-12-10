@@ -8,6 +8,12 @@ A personal iPhone app that reads your Apple Watch data from Apple Health, logs s
 
 The recommendation is a set of adjustable training heuristics, **not medical advice**.
 
+## Try it in a browser
+
+**https://m3gabraintin-c.github.io/strain-ios/** opens a web version with nothing to install. It logs strength sets only: browsers can't read Apple Health, so there's no recovery or recommendation. Its data stays in that browser and can disappear (cleared website data, private tabs, Safari after 7 days away), so the page reminds you to export a backup. To move to the app, export on the web page, then use **Settings > Restore from backup** in the app. Exercises with the same name and type are merged, not duplicated.
+
+The web version is three static files in [`docs/`](docs), served by GitHub Pages. It has no server, no accounts and no tracking, and its security policy blocks every network request.
+
 ## Your data stays on your phone
 
 Strain has no network code, no analytics, no accounts and no server. Health data is read on the phone and never stored by Strain. Your exercise log is stored only in the app on your phone. Nothing leaves the phone unless you export a backup or CSV yourself through the Files app.
@@ -109,7 +115,8 @@ Rules that protect your log:
 | `Strain/Log` | SwiftData models, logging screen, backup, restore and CSV export. |
 | `Strain/Today`, `Progress`, `Trends`, `Settings` | The screens. |
 | `StrainTests` | App tests: persistence, backup round-trip, no duplicates on restore. |
-| `Config` | `Base.xcconfig` (shared), `Local.example.xcconfig` (template), `Strain.entitlements` (HealthKit). |
+| `Config` | `Base.xcconfig` (shared), `Local.example.xcconfig` (template), `Strain.entitlements` (HealthKit), `Info.plist` (the `strain://` link the web version uses). |
+| `docs` | The web version (HTML, CSS, JavaScript) served by GitHub Pages. |
 
 Built only with SwiftUI, SwiftData, Swift Charts and HealthKit. No third-party packages.
 

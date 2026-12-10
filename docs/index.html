@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- No network access at all: the page can only load its own files. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="dark light">
+<meta name="description" content="Strain web: log strength sets in your browser. The iPhone app adds Apple Watch recovery and a daily training recommendation.">
+<title>Strain (web)</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <h1>Strain <span class="tag">web</span></h1>
+  <a id="open-app" class="pill" href="strain://" hidden>Open Strain app</a>
+</header>
+
+<main>
+  <section id="warn" class="banner" role="region" aria-labelledby="warn-title" hidden>
+    <h2 id="warn-title">Data in a browser can disappear</h2>
+    <p>Your log is kept only in this browser. It is lost if you clear website data or use a private tab, and Safari deletes it after 7 days without a visit. <span id="warn-count"></span></p>
+    <div class="row">
+      <a id="cta" class="btn primary" href="https://github.com/m3gabraintin-c/strain-ios#readme"></a>
+      <button id="warn-export" class="btn">Export backup</button>
+      <button id="warn-later" class="btn quiet">Remind me in 7 days</button>
+    </div>
+  </section>
+
+  <section class="card" aria-labelledby="log-title">
+    <h2 id="log-title">Log a set</h2>
+    <div id="chips" class="chips" role="radiogroup" aria-label="Exercise"></div>
+    <form id="set-form" class="grid">
+      <label>Reps <input id="reps" type="number" inputmode="numeric" min="0" max="1000" step="1" required></label>
+      <label><span id="weight-label">Weight (kg)</span> <input id="weight" type="number" inputmode="decimal" min="0" max="1000" step="0.5" required></label>
+      <label class="wide">Note <input id="note" type="text" maxlength="200" placeholder="optional"></label>
+      <p id="prefill" class="hint wide"></p>
+      <button class="btn primary wide" type="submit">Add set</button>
+    </form>
+  </section>
+
+  <section class="card" aria-labelledby="today-title">
+    <h2 id="today-title">Today's session</h2>
+    <ul id="today-sets" class="sets"></ul>
+    <div class="grid">
+      <label>Duration (min) <input id="duration" type="number" inputmode="numeric" min="0" max="600" step="1"></label>
+      <label>Effort (1–10) <select id="effort"><option value="">not set</option></select></label>
+    </div>
+    <p id="load" class="hint"></p>
+  </section>
+
+  <section class="card" aria-labelledby="past-title">
+    <h2 id="past-title">Past sessions</h2>
+    <div id="past"></div>
+  </section>
+
+  <section class="card" aria-labelledby="ex-title">
+    <h2 id="ex-title">Add an exercise</h2>
+    <form id="ex-form" class="grid">
+      <label class="wide">Name <input id="ex-name" type="text" maxlength="60" required></label>
+      <label>Type <select id="ex-kind"><option value="weighted">Weighted</option><option value="bodyweight">Bodyweight</option></select></label>
+      <label class="check"><input id="ex-perarm" type="checkbox"> Weight is per arm</label>
+      <button class="btn wide" type="submit">Add exercise</button>
+    </form>
+  </section>
+
+  <section class="card" aria-labelledby="backup-title">
+    <h2 id="backup-title">Backup and move to the app</h2>
+    <p id="last-export" class="hint"></p>
+    <div class="row">
+      <button id="export" class="btn primary">Export backup (JSON)</button>
+      <label class="btn">Import backup<input id="import" type="file" accept=".json,application/json" hidden></label>
+    </div>
+    <ol class="steps">
+      <li>Tap <b>Export backup</b>. On iPhone the file goes to <b>Files → Downloads</b>.</li>
+      <li>In the Strain app open <b>Settings → Restore from backup</b> and pick that file.</li>
+      <li>Your sets join the app's log. Restoring twice never duplicates anything.</li>
+    </ol>
+    <p id="status" class="hint" role="status"></p>
+  </section>
+
+  <section class="card" aria-labelledby="app-title">
+    <h2 id="app-title">What the iPhone app adds</h2>
+    <p>The web version only logs sets. The free iPhone app also reads your Apple Watch sleep, HRV, resting heart rate and workouts, and recommends whether to train more, the same or less today. Browsers can't read Apple Health, so that part only exists in the app.</p>
+    <figure>
+      <img src="sample-today.png" width="402" height="874" alt="The iPhone app's Today screen, filled with sample numbers">
+      <figcaption>Sample data, not yours: the iPhone app's Today screen.</figcaption>
+    </figure>
+    <p class="hint">The app is free and open source. Installing it needs a Mac with Xcode; the <a href="https://github.com/m3gabraintin-c/strain-ios#readme">README</a> walks through every step.</p>
+  </section>
+</main>
+
+<footer>Nothing leaves this browser: no accounts, no servers, no tracking. <a href="https://github.com/m3gabraintin-c/strain-ios">Source code</a> · MIT licence · Training heuristics, not medical advice.</footer>
+<script src="app.js"></script>
+</body>
+</html>

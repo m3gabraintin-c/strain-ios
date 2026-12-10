@@ -66,6 +66,31 @@ struct LogStoreTests {
         #expect(try target.mainContext.fetchCount(FetchDescriptor<TrainingSession>()) == 1)
     }
 
+    /// The exact shape docs/app.js exports: lowercase UUIDs, dates in seconds since 2001, a preset with a foreign id.
+    @Test func webBackupJoinsExistingPresetsByName() throws {
+        let json = """
+        {"format":"strain-backup","version":1,"exportedAt":800000000.5,"sleepTargetHours":8.5,
+         "exercises":[{"id":"6f1c1b8e-0000-4000-8000-000000000001","name":"push-ups ","kind":"bodyweight","perArm":false,"isArchived":false,"createdAt":800000000},
+                      {"id":"6f1c1b8e-0000-4000-8000-000000000002","name":"Rows","kind":"weighted","perArm":false,"isArchived":false,"createdAt":800000000}],
+         "sessions":[{"id":"6f1c1b8e-0000-4000-8000-000000000003","date":800000100,"durationMinutes":30,"effort":6,
+                      "sets":[{"id":"6f1c1b8e-0000-4000-8000-000000000004","exerciseID":"6f1c1b8e-0000-4000-8000-000000000001","reps":20,"weightKg":0,"note":"","createdAt":800000100},
+                              {"id":"6f1c1b8e-0000-4000-8000-000000000005","exerciseID":"6f1c1b8e-0000-4000-8000-000000000002","reps":8,"weightKg":40,"note":"web","createdAt":800000200}]}]}
+        """
+        let c = try Store.container(inMemory: true)
+        let ctx = c.mainContext
+        let defaults = UserDefaults(suiteName: UUID().uuidString)!
+        Store.seedPresetsIfNeeded(ctx, defaults: defaults)    // Push-ups, Pull-ups, Bicep curls with their own ids
+        let backup = try Backup.decode(Data(json.utf8))
+        #expect(try backup.restore(into: ctx) == 4)            // Rows, 1 session, 2 sets; Push-ups is joined
+        #expect(try backup.restore(into: ctx) == 0)
+        let exercises = try ctx.fetch(FetchDescriptor<Exercise>())
+        #expect(exercises.count == 4)
+        #expect(exercises.first { $0.name == "Push-ups" }?.sets.map(\.reps) == [20])
+        let session = try #require(try ctx.fetch(FetchDescriptor<TrainingSession>()).first)
+        #expect(session.load == 180)
+        #expect(session.date == Date(timeIntervalSinceReferenceDate: 800000100))
+    }
+
     @Test func restoreRejectsBrokenFiles() throws {
         #expect(throws: (any Error).self) { try Backup.decode(Data("{\"hello\":1}".utf8)) }
         let empty = try Store.container(inMemory: true)  // keep alive while its context is used

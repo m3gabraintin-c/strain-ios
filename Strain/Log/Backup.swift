@@ -81,7 +81,16 @@ struct Backup: Codable, Equatable {
         var sets = Dictionary(try context.fetch(FetchDescriptor<ExerciseSet>()).map { ($0.id, $0) },
                               uniquingKeysWith: { a, _ in a })
 
+        // A backup from another install (or the web version) has its own ids for the same presets:
+        // an unknown id joins an existing exercise with the same name and type instead of duplicating it.
+        func key(_ name: String, _ kind: String) -> String { kind + "|" + name.trimmingCharacters(in: .whitespaces).lowercased() }
+        var byName = Dictionary(exercises.values.map { (key($0.name, $0.kindRaw), $0) }, uniquingKeysWith: { a, _ in a })
+        var remap: [UUID: Exercise] = [:]
         for e in self.exercises {
+            if exercises[e.id] == nil, let same = byName[key(e.name, e.kind)] {
+                remap[e.id] = same
+                continue
+            }
             let target = exercises[e.id] ?? {
                 let new = Exercise(id: e.id, name: e.name, kind: .weighted)
                 context.insert(new); exercises[e.id] = new; added += 1
@@ -92,6 +101,8 @@ struct Backup: Codable, Equatable {
             target.perArm = e.perArm
             target.isArchived = e.isArchived
             target.createdAt = e.createdAt
+            byName[key(e.name, e.kind)] = target
+            remap[e.id] = target
         }
         for s in self.sessions {
             let session = sessions[s.id] ?? {
@@ -112,7 +123,7 @@ struct Backup: Codable, Equatable {
                 set.weightKg = d.weightKg
                 set.note = d.note
                 set.createdAt = d.createdAt
-                set.exercise = exercises[d.exerciseID]
+                set.exercise = remap[d.exerciseID]
                 set.session = session
             }
         }
