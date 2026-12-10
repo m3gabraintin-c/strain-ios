@@ -14,7 +14,7 @@ struct HowItWorksView: View {
             Section("Recovery (0–100)") {
                 Text("Heart rate variability, 40%: 50 at your usual, +25 for each standard deviation above it, −25 for each below.")
                 Text("Resting heart rate, 30%: the same scale, inverted. Lower than usual scores higher.")
-                Text("Sleep, 30%: last night's asleep hours ÷ your sleep target × 100. Only asleep stages count, not time in bed or awake. Sleep counts for the day you wake up. Nights with no sleep in Apple Health use the hours you type in a check-in.")
+                Text("Sleep, 30%: on nights with sleep stages from an Apple Watch, the sleep quality score (duration is 40% of it, plus deep sleep, REM and time awake); otherwise last night's asleep hours ÷ your sleep target × 100. Only asleep stages count, not time in bed or awake. Sleep counts for the day you wake up. Nights with no sleep in Apple Health use the hours you type in a check-in.")
                 Text("How you feel, 30%: your check-in answers (sleep quality, energy, soreness, each 1–5) as 0–100. Soreness counts against you.")
                 Text("Each part is limited to 0–100. If one is missing, the others count more. With fewer than two, there's no score. If your baseline doesn't vary at all, that part scores 50.")
             }

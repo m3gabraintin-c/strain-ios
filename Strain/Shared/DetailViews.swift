@@ -80,7 +80,7 @@ enum Metric: String, Identifiable, CaseIterable {
     var bars: Bool { self == .energy }
     var about: String {
         switch self {
-        case .sleep: "Asleep time only (core, deep, REM and unspecified asleep), not time in bed. Overlapping records from iPhone and Apple Watch are merged, and each night counts for the day you wake up. Nights with nothing in Apple Health use the hours you type in a check-in. Sleep is 30% of recovery: hours ÷ your sleep target × 100. The stage breakdown and sleep quality score above are shown for you to read; they don't change the recovery score."
+        case .sleep: "Asleep time only (core, deep, REM and unspecified asleep), not time in bed. Overlapping records from iPhone and Apple Watch are merged, and each night counts for the day you wake up. Nights with nothing in Apple Health use the hours you type in a check-in. Sleep is 30% of recovery. On nights with sleep stages, the sleep quality score above counts (duration is 40% of it); otherwise hours ÷ your sleep target × 100."
         case .restingHR: "Apple Watch's daily resting heart rate. Lower than your usual tends to mean better recovery. It is 30% of recovery: 50 at your 28-day average, ±25 per standard deviation, inverted."
         case .hrv: "How much the time between heartbeats varies (Apple Watch measures it as SDNN), averaged each day. Higher than your usual tends to mean better recovery. It is 40% of recovery once you have 14 days of watch data: 50 at your 28-day average, ±25 per standard deviation."
         case .heartRate: "Average of all heart rate readings that day. Shown for context only; it doesn't affect the recommendation."
@@ -157,7 +157,8 @@ struct MetricDetailView: View {
             }
             .pickerStyle(.segmented)
             if metric == .sleep {
-                SleepNightCard(nights: snapshot.sleepNights, sleepTarget: sleepTarget ?? 8.5)
+                SleepNightCard(nights: snapshot.sleepNights, sleepTarget: sleepTarget ?? 8.5, vitals: snapshot.nightVitals)
+                SleepPatternCard(snapshot: snapshot, sleepTarget: sleepTarget ?? 8.5)
             }
             Card {
                 CardHeader(title: metric.title, symbol: metric.symbol, color: metric.color)
@@ -188,7 +189,7 @@ struct MetricDetailView: View {
                         StatTile(title: "Days with data", value: "\(values.count) of \(range)")
                         if metric == .sleep, let sleepTarget {
                             StatTile(title: "Sleep target", value: metric.format(sleepTarget),
-                                     detail: "\(values.filter { $0.1 >= sleepTarget }.count) nights reached it")
+                                     detail: { let n = values.filter { $0.1 >= sleepTarget }.count; return "\(n) night\(n == 1 ? "" : "s") reached it" }())
                         }
                     }
                 }
@@ -387,6 +388,8 @@ struct WorkoutDetailView: View {
     let workout: WorkoutSummary
     /// Longest workout in the range shown, for the comparison bar.
     let longest: TimeInterval
+    @Environment(HealthModel.self) private var health
+    @State private var rates: [(date: Date, bpm: Double)]?
 
     var body: some View {
         DetailSheet(title: "Workout") {
@@ -424,7 +427,61 @@ struct WorkoutDetailView: View {
                 .frame(height: 10)
                 .accessibilityHidden(true)
             }
+            zones
         }
         .presentationDetents([.medium, .large])
+        .task { rates = await health.heartRates(during: workout) }
+    }
+
+    /// Your highest heart rate in any workout stands in for your maximum; zones are shares of it.
+    private var maxHR: Double? {
+        ([workout.maxHeartRate] + (health.snapshot?.workouts.map(\.maxHeartRate) ?? []) + [rates?.map(\.bpm).max()]).compactMap { $0 }.max()
+    }
+
+    @ViewBuilder private var zones: some View {
+        Card {
+            CardHeader(title: "Heart rate zones", symbol: "heart.fill", color: Theme.heart)
+            if rates == nil {
+                ProgressView().frame(maxWidth: .infinity)
+            } else if let rates, rates.count >= 2, let maxHR {
+                let names = ["Easy", "Light", "Moderate", "Hard", "Maximum"], colors = [Theme.hrv, Theme.good, Theme.okay, Theme.load, Theme.heart]
+                // Time between readings goes to the earlier one's zone; gaps over a minute (watch off the wrist) don't count.
+                let minutes = (0..<5).map { z in
+                    zip(rates, rates.dropFirst()).reduce(0.0) { sum, p in
+                        let f = p.0.bpm / maxHR, zone = min(4, max(0, Int((f - 0.5) / 0.1)))
+                        return f >= 0.5 && zone == z ? sum + min(60, p.1.date.timeIntervalSince(p.0.date)) / 60 : sum
+                    }
+                }
+                let top = max(minutes.max() ?? 1, 1)
+                Chart(rates, id: \.date) { r in
+                    LineMark(x: .value("Time", r.date), y: .value("Heart rate", r.bpm)).foregroundStyle(Theme.heart)
+                }
+                .chartYScale(domain: .automatic(includesZero: false))
+                .frame(height: 140)
+                .accessibilityLabel("Heart rate during the workout")
+                ForEach((0..<5).reversed(), id: \.self) { z in
+                    HStack(spacing: 10) {
+                        Text("\(z + 1)").font(.caption.bold()).frame(width: 18)
+                        VStack(alignment: .leading, spacing: 3) {
+                            HStack {
+                                Text(names[z]).font(.subheadline.weight(.semibold))
+                                Caption("\(Int(maxHR * (0.5 + Double(z) * 0.1)))\(z == 4 ? "+" : "–\(Int(maxHR * (0.6 + Double(z) * 0.1)))") bpm")
+                                Spacer()
+                                Text(durationText(minutes[z] * 60)).font(.subheadline).monospacedDigit()
+                            }
+                            GeometryReader { g in
+                                Capsule().fill(colors[z]).frame(width: max(4, g.size.width * minutes[z] / top))
+                            }
+                            .frame(height: 6)
+                            .accessibilityHidden(true)
+                        }
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+                Caption("Zones are 50–60%, 60–70%, 70–80%, 80–90% and 90%+ of \(Int(maxHR)) bpm, the highest heart rate in your recent workouts. Time below 50% isn't shown.")
+            } else {
+                Caption("No heart rate readings for this workout. An Apple Watch records them during workouts.")
+            }
+        }
     }
 }

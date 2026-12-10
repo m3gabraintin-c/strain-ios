@@ -8,6 +8,9 @@ enum Prefs {
     static let weightUnit = "weightUnit"
     static let hasWatch = "hasAppleWatch"
     static let didWelcome = "didWelcome"
+    /// Seconds of rest counted down after each set; 0 turns the timer off.
+    static let restSeconds = "restSeconds"
+    static let activeRoutine = "activeRoutine"
 }
 
 extension String { var capitalizedFirst: String { prefix(1).uppercased() + dropFirst() } }

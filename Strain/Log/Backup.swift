@@ -1,6 +1,7 @@
 import Foundation
 import SwiftData
 import SwiftUI
+import StrainCore
 import UniformTypeIdentifiers
 
 /// Full backup of the exercise log. Restoring matches entries by id, so restoring twice never duplicates.
@@ -19,6 +20,11 @@ struct Backup: Codable, Equatable {
         var day: String, sleepQuality: Int, energy: Int, soreness: Int, sleepHours: Double?
     }
 
+    /// Optional in the file: older backups and the web version have no routines.
+    struct RoutineDTO: Codable, Equatable {
+        var id: UUID, name: String, exerciseIDs: [UUID], createdAt: Date
+    }
+
     var format = "strain-backup"
     var version = 1
     var exportedAt: Date
@@ -26,11 +32,13 @@ struct Backup: Codable, Equatable {
     var exercises: [ExerciseDTO]
     var sessions: [SessionDTO]
     var checkIns: [CheckInDTO]? = nil
+    var routines: [RoutineDTO]? = nil
 
     static func make(from context: ModelContext, sleepTargetHours: Double, now: Date = .now) throws -> Backup {
         let exercises = try context.fetch(FetchDescriptor<Exercise>(sortBy: [SortDescriptor(\.createdAt)]))
         let sessions = try context.fetch(FetchDescriptor<TrainingSession>(sortBy: [SortDescriptor(\.date)]))
         let checkIns = try context.fetch(FetchDescriptor<CheckIn>(sortBy: [SortDescriptor(\.day)]))
+        let routines = try context.fetch(FetchDescriptor<Routine>(sortBy: [SortDescriptor(\.createdAt)]))
         return Backup(
             exportedAt: now,
             sleepTargetHours: sleepTargetHours,
@@ -48,7 +56,8 @@ struct Backup: Codable, Equatable {
             },
             checkIns: checkIns.map {
                 CheckInDTO(day: $0.day, sleepQuality: $0.sleepQuality, energy: $0.energy, soreness: $0.soreness, sleepHours: $0.sleepHours)
-            })
+            },
+            routines: routines.map { RoutineDTO(id: $0.id, name: $0.name, exerciseIDs: $0.exerciseIDs, createdAt: $0.createdAt) })
     }
 
     func encoded() throws -> Data {
@@ -152,6 +161,18 @@ struct Backup: Codable, Equatable {
             target.soreness = c.soreness
             target.sleepHours = c.sleepHours
         }
+        var routines = Dictionary(try context.fetch(FetchDescriptor<Routine>()).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        for r in self.routines ?? [] {
+            let target = routines[r.id] ?? {
+                let new = Routine(id: r.id, name: r.name)
+                context.insert(new); routines[r.id] = new; added += 1
+                return new
+            }()
+            target.name = r.name
+            target.createdAt = r.createdAt
+            // Exercises merged by name above have new ids; unknown ones are dropped.
+            target.exerciseIDs = r.exerciseIDs.compactMap { remap[$0]?.id }
+        }
         try context.save()
         return added
     }
@@ -191,4 +212,36 @@ struct ExportFile: FileDocument {
     init(data: Data) { self.data = data }
     init(configuration: ReadConfiguration) throws { data = configuration.file.regularFileContents ?? Data() }
     func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper { FileWrapper(regularFileWithContents: data) }
+}
+
+/// CSV files of what Strain read from Apple Health. Numbers use a dot and no thousands separator, for spreadsheets.
+enum HealthCSV {
+    private static func n(_ x: Double?, _ digits: Int = 2) -> String { x.map { String(format: "%.\(digits)f", $0) } ?? "" }
+
+    static func sleep(_ s: HealthSnapshot) -> String {
+        let iso = ISO8601DateFormatter(), day = ISO8601DateFormatter()
+        day.formatOptions = [.withFullDate]; day.timeZone = .autoupdatingCurrent
+        var lines = ["wake_day,fell_asleep,woke,asleep_hours,deep_hours,rem_hours,core_hours,unspecified_hours,awake_hours,quality_score,breaths_per_min,blood_oxygen_pct,wrist_temp_c"]
+        let target = UserDefaults.standard.object(forKey: Prefs.sleepTarget) as? Double ?? 8.5
+        for night in s.sleepNights.values.sorted(by: { $0.wakeDay < $1.wakeDay }) {
+            let v = s.nightVitals[night.wakeDay]
+            lines.append([day.string(from: night.wakeDay), iso.string(from: night.start), iso.string(from: night.end),
+                          n(night.asleepHours), n(night.hours(.deep)), n(night.hours(.rem)), n(night.hours(.core)),
+                          n(night.hours(.unspecified)), n(night.hours(.awake)),
+                          n(SleepQuality.assess(night, targetHours: target).score, 0),
+                          n(v?.breathsPerMinute, 1), n(v?.oxygenPercent, 1), n(v?.wristTempC, 2)].joined(separator: ","))
+        }
+        return lines.joined(separator: "\n") + "\n"
+    }
+
+    static func workouts(_ s: HealthSnapshot) -> String {
+        let iso = ISO8601DateFormatter()
+        var lines = ["start,type,minutes,active_kcal,avg_heart_rate,max_heart_rate,distance_km"]
+        for w in s.workouts.sorted(by: { $0.start < $1.start }) {
+            let type = w.name.contains(",") ? "\"\(w.name)\"" : w.name
+            lines.append([iso.string(from: w.start), type, n(w.duration / 60, 1), n(w.energyKcal, 0),
+                          n(w.averageHeartRate, 0), n(w.maxHeartRate, 0), n(w.distanceKm, 2)].joined(separator: ","))
+        }
+        return lines.joined(separator: "\n") + "\n"
+    }
 }

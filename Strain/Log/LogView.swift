@@ -6,6 +6,15 @@ struct LogView: View {
     @Environment(\.modelContext) private var context
     @Query(filter: #Predicate<Exercise> { !$0.isArchived }, sort: \Exercise.createdAt) private var exercises: [Exercise]
     @Query(sort: \TrainingSession.date, order: .reverse) private var sessions: [TrainingSession]
+    @Query(sort: \Routine.createdAt) private var routines: [Routine]
+    @AppStorage(Prefs.activeRoutine) private var activeRoutineID = ""
+    @AppStorage(Prefs.restSeconds) private var restSeconds = 90
+    @State private var restEnd: Date?
+    @State private var restTask: Task<Void, Never>?
+    @State private var restFinished = 0
+    @State private var personalBest: String?
+    @State private var bestCount = 0
+    @State private var editingRoutines = false
 
     @State private var selectedID: UUID?
     @State private var reps = 10
@@ -15,21 +24,29 @@ struct LogView: View {
 
     private var calendar: Calendar { .autoupdatingCurrent }
     private var selected: Exercise? { exercises.first { $0.id == selectedID } }
+    private var routine: Routine? { routines.first { $0.id.uuidString == activeRoutineID } }
+    /// The routine's exercises in its order, or every active exercise.
+    private var shown: [Exercise] {
+        guard let routine else { return exercises }
+        return routine.exerciseIDs.compactMap { id in exercises.first { $0.id == id } }
+    }
+    private func setsToday(_ ex: Exercise) -> Int { todaySession?.sets.filter { $0.exercise?.id == ex.id }.count ?? 0 }
     private var todaySession: TrainingSession? { sessions.first { calendar.isDateInToday($0.date) } }
 
     var body: some View {
         NavigationStack {
             List {
-                Section("Exercise") {
+                Section {
                     if exercises.isEmpty {
                         Text("No active exercises. Add one in Settings.")
                     } else {
                         ScrollView(.horizontal, showsIndicators: false) {
                             HStack(spacing: 8) {
-                                ForEach(exercises) { ex in
+                                ForEach(shown) { ex in
                                     let on = ex.id == selectedID
+                                    let done = setsToday(ex)
                                     Button { selectedID = ex.id } label: {
-                                        Label(ex.name, systemImage: ex.symbol)
+                                        Label(ex.name + (routine != nil && done > 0 ? " · \(done)" : ""), systemImage: done > 0 && routine != nil ? "checkmark" : ex.symbol)
                                             .font(.subheadline.weight(.semibold))
                                             .padding(.horizontal, 14)
                                             .padding(.vertical, 9)
@@ -43,6 +60,34 @@ struct LogView: View {
                             .padding(.vertical, 4)
                         }
                         .listRowInsets(EdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 12))
+                        if let routine {
+                            let done = shown.filter { setsToday($0) > 0 }.count
+                            HStack {
+                                Text("\(done) of \(shown.count) exercises done today").font(.subheadline).foregroundStyle(.secondary)
+                                Spacer()
+                                if let i = shown.firstIndex(where: { $0.id == selectedID }), i + 1 < shown.count {
+                                    Button("Next: \(shown[i + 1].name)") { selectedID = shown[i + 1].id }
+                                        .font(.subheadline.weight(.semibold))
+                                }
+                            }
+                            .accessibilityElement(children: .contain)
+                            .accessibilityLabel("Routine \(routine.name)")
+                        }
+                    }
+                } header: {
+                    HStack {
+                        Text("Exercise")
+                        Spacer()
+                        Menu {
+                            Picker("Routine", selection: $activeRoutineID) {
+                                Text("All exercises").tag("")
+                                ForEach(routines) { Text($0.name).tag($0.id.uuidString) }
+                            }
+                            Button("Edit routines", systemImage: "pencil") { editingRoutines = true }
+                        } label: {
+                            Label(routine?.name ?? "Routine", systemImage: "list.number").textCase(nil)
+                        }
+                        .font(.subheadline)
                     }
                 }
                 if let ex = selected {
@@ -55,6 +100,10 @@ struct LogView: View {
                         WeightField(title: ex.kind == .bodyweight ? "Added weight" : (ex.perArm ? "Weight per arm" : "Weight"),
                                     weightKg: $weight)
                         TextField("Note (optional)", text: $note)
+                        Picker("Rest timer", selection: $restSeconds) {
+                            Text("Off").tag(0)
+                            ForEach([30, 60, 90, 120, 180], id: \.self) { Text(restText($0)).tag($0) }
+                        }
                     } header: {
                         Text("New set")
                     } footer: {
@@ -76,14 +125,42 @@ struct LogView: View {
             }
             .navigationTitle("Log")
             .safeAreaInset(edge: .bottom) { entryButtons }
-            .onAppear { if selectedID == nil { selectedID = exercises.first?.id; prefill() } }
+            .onAppear { if selectedID == nil || !shown.contains(where: { $0.id == selectedID }) { selectedID = shown.first?.id; prefill() } }
             .onChange(of: selectedID) { prefill() }
+            .onChange(of: activeRoutineID) { selectedID = shown.first?.id }
+            .sensoryFeedback(.success, trigger: restFinished)
+            .sensoryFeedback(.success, trigger: bestCount)
+            .sheet(isPresented: $editingRoutines) { NavigationStack { RoutinesView().toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { editingRoutines = false } } } } }
         }
     }
 
     /// Bottom of the screen for one-handed use. Repeat is a single tap.
     @ViewBuilder private var entryButtons: some View {
         if let ex = selected {
+          VStack(spacing: 10) {
+            if let personalBest {
+                Label(personalBest, systemImage: "trophy.fill")
+                    .font(.subheadline.weight(.semibold))
+                    .padding(.horizontal, 14).padding(.vertical, 8)
+                    .background(Theme.energy.opacity(0.2), in: .capsule)
+                    .foregroundStyle(Theme.energy)
+                    .transition(.scale.combined(with: .opacity))
+            }
+            if let end = restEnd {
+                TimelineView(.periodic(from: .now, by: 1)) { ctx in
+                    let left = max(0, Int(end.timeIntervalSince(ctx.date).rounded(.up)))
+                    HStack {
+                        Label("Rest \(left / 60):\(String(format: "%02d", left % 60))", systemImage: "timer")
+                            .font(.headline.monospacedDigit())
+                            .accessibilityLabel("Rest, \(left) seconds left")
+                        Spacer()
+                        Button("+15 s") { startRest(until: end.addingTimeInterval(15)) }
+                        Button("Skip") { stopRest() }
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                }
+            }
             HStack(spacing: 12) {
                 if let last = ex.lastSet {
                     Button {
@@ -105,11 +182,29 @@ struct LogView: View {
             }
             .controlSize(.large)
             .buttonBorderShape(.capsule)
+          }
             .tint(Theme.strength)
             .padding()
             .background(.bar)
+            .animation(.snappy, value: personalBest)
         }
     }
+
+    private func restText(_ s: Int) -> String { s < 60 ? "\(s) s" : s % 60 == 0 ? "\(s / 60) min" : "\(s / 60) min \(s % 60) s" }
+
+    /// Counts down while the app is open; there are no notifications, so it only buzzes if you're still here.
+    private func startRest(until end: Date) {
+        restTask?.cancel()
+        restEnd = end
+        restTask = Task {
+            try? await Task.sleep(for: .seconds(max(0, end.timeIntervalSinceNow)))
+            guard !Task.isCancelled, restEnd == end else { return }
+            restEnd = nil
+            restFinished += 1
+            AccessibilityNotification.Announcement("Rest over").post()
+        }
+    }
+    private func stopRest() { restTask?.cancel(); restEnd = nil }
 
     private func prefill() {
         guard let last = selected?.lastSet else { return }
@@ -123,8 +218,20 @@ struct LogView: View {
             context.insert(s)
             return s
         }()
+        // A personal best beats every earlier set of this exercise; the very first set doesn't count as one.
+        let repsFirst = exercise.kind == .bodyweight
+        let new = SetRecord(date: .now, reps: reps, weightKg: weight)
+        let earlier = exercise.sets.map { SetRecord(date: $0.createdAt, reps: $0.reps, weightKg: $0.weightKg) }
+        if let best = ProgressMath.best(earlier, repsFirst: repsFirst), ProgressMath.isBetter(new, than: best, repsFirst: repsFirst) {
+            let text = "New personal best: \(exercise.describe(new))"
+            personalBest = text
+            bestCount += 1
+            AccessibilityNotification.Announcement(text).post()
+            Task { try? await Task.sleep(for: .seconds(5)); if personalBest == text { personalBest = nil } }
+        }
         context.insert(ExerciseSet(reps: reps, weightKg: weight, note: note, exercise: exercise, session: session))
         try? context.save()
+        if restSeconds > 0 { startRest(until: .now.addingTimeInterval(Double(restSeconds))) }
     }
 }
 

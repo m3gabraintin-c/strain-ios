@@ -68,6 +68,9 @@ function healthDays() {
   for (const [k, v] of Object.entries(health.imported?.days ?? {})) out[k] = { ...v };
   for (const [k, v] of Object.entries(health.manual ?? {}))
     for (const [f, x] of Object.entries(v)) if (x != null) (out[k] ??= {})[f] = x;
+  // Stages count toward recovery only when the hours are Apple Health's own, not typed over.
+  for (const [k, n] of Object.entries(health.imported?.sleepNights ?? {}))
+    if (out[k]?.sleepHours != null && health.manual?.[k]?.sleepHours == null) out[k].sleepNight = n;
   return out;
 }
 function strengthInput() {
@@ -129,7 +132,7 @@ const firstWeekday = (() => {
 
 const METRICS = {
   sleep: { field: "sleepHours", title: "Sleep", short: "Sleep", unit: "h", digits: 1, color: "sleep", polarity: 1, glyph: "☾", what: "sleep",
-    about: "Asleep time only (core, deep, REM and unspecified asleep), not time in bed. Overlapping records from iPhone and Apple Watch are merged, and each night counts for the day you wake up. Nights you type in the check-in use your number. Sleep is 30% of recovery: hours ÷ your sleep target × 100. The stage breakdown and sleep quality score are shown for you to read; they don't change the recovery score." },
+    about: "Asleep time only (core, deep, REM and unspecified asleep), not time in bed. Overlapping records from iPhone and Apple Watch are merged, and each night counts for the day you wake up. Nights you type in the check-in use your number. Sleep is 30% of recovery. When your Apple Health export has sleep stages for that night, the sleep quality score below counts (duration is 40% of it); otherwise hours ÷ your sleep target × 100." },
   restingHR: { field: "restingHR", title: "Resting heart rate", short: "Resting HR", unit: "bpm", digits: 0, color: "heart", polarity: -1, glyph: "♥", what: "resting heart rate",
     about: "Apple Watch's daily resting heart rate. Lower than your usual tends to mean better recovery. It is 30% of recovery: 50 at your 28-day average, ±25 per standard deviation, inverted." },
   hrv: { field: "hrvMs", title: "Heart rate variability", short: "HRV", unit: "ms", digits: 0, color: "hrv", polarity: 1, glyph: "∿", what: "heart rate variability",
@@ -532,7 +535,7 @@ function metricDetail(m, range) {
       tile("Lowest", mf(m, low[1]), dayText(low[0])), tile("Highest", mf(m, high[1]), dayText(high[0])),
       base.sd > 0 && !m.bars && tile("Usual range", `${mf(m, base.mean - base.sd)} – ${mf(m, base.mean + base.sd)}`, "where most of your days fall"),
       tile("Days with data", `${entries.length} of ${range}`),
-      m === METRICS.sleep && tile("Sleep target", mf(m, sleepTarget()), `${entries.filter(([, v]) => v >= sleepTarget()).length} nights reached it`))));
+      m === METRICS.sleep && tile("Sleep target", mf(m, sleepTarget()), `${plural(entries.filter(([, v]) => v >= sleepTarget()).length, "night")} reached it`))));
   }
   kids.push(card(header("About this metric", { glyph: "ⓘ" }), h("p", null, m.about)));
   return kids;
@@ -546,7 +549,7 @@ function howItWorks() {
       "Sleep and the daily check-in don't need a baseline, so with both you get advice from day one, with or without a watch."),
     sec("Recovery (0–100)", "Heart rate variability, 40%: 50 at your usual, +25 for each standard deviation above it, −25 for each below.",
       "Resting heart rate, 30%: the same scale, inverted. Lower than usual scores higher.",
-      "Sleep, 30%: last night's asleep hours ÷ your sleep target × 100. Only asleep stages count, not time in bed or awake. Sleep counts for the day you wake up.",
+      "Sleep, 30%: on nights with sleep stages in your export, the sleep quality score (duration is 40% of it, plus deep sleep, REM and time awake); otherwise last night's asleep hours ÷ your sleep target × 100. Only asleep stages count, not time in bed or awake. Sleep counts for the day you wake up.",
       "How you feel, 30%: your check-in answers (sleep quality, energy, soreness, each 1–5) as 0–100. Soreness counts against you.",
       "Each part is limited to 0–100. If one is missing, the others count more. With fewer than two, there's no score. If your baseline doesn't vary at all, that part scores 50."),
     sec("Load", "Uses complete days ending yesterday.", "Activity ratio = 7-day average active energy ÷ 28-day average.",
@@ -976,7 +979,7 @@ function sleepNightCard(rerender) {
         h("span", { class: "grow" }, h("b", { style: "font-size:.9rem" }, p.name), h("small", null, p.detail)),
         h("b", { style: "font-variant-numeric:tabular-nums" }, String(Math.round(p.score)))))),
       caption(q.usesStages
-        ? `Duration ${pct(r.durationWeight)}, deep sleep ${pct(r.deepWeight)}, REM ${pct(r.remWeight)} and unbroken sleep ${pct(r.continuityWeight)}. Deep and REM score 100 at or above the low end of their typical share and fall in a straight line to 0 below it. Unbroken sleep scores 100 when at least ${pct(r.goodEfficiency)} of the night is asleep, 0 at ${pct(r.poorEfficiency)}. Typical ranges vary from person to person. This score doesn't change your recovery score, which uses duration.`
+        ? `Duration ${pct(r.durationWeight)}, deep sleep ${pct(r.deepWeight)}, REM ${pct(r.remWeight)} and unbroken sleep ${pct(r.continuityWeight)}. Deep and REM score 100 at or above the low end of their typical share and fall in a straight line to 0 below it. Unbroken sleep scores 100 when at least ${pct(r.goodEfficiency)} of the night is asleep, 0 at ${pct(r.poorEfficiency)}. Typical ranges vary from person to person. This score is the sleep part of your recovery score.`
         : "Without stages, only duration counts: asleep hours ÷ your sleep target. With an Apple Watch worn to bed, deep sleep, REM and time awake count too.")));
 }
 

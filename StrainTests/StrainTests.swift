@@ -137,6 +137,40 @@ struct LogStoreTests {
         #expect(try ctx.fetchCount(FetchDescriptor<CheckIn>()) == 1)
     }
 
+    /// Phones with a log from before routines open it after the update.
+    @Test func storeFromBeforeRoutinesStillOpens() throws {
+        let url = URL.temporaryDirectory.appending(path: "strain-old-\(UUID()).store")
+        let old = Schema([Exercise.self, TrainingSession.self, ExerciseSet.self, CheckIn.self])
+        var container: ModelContainer? = try ModelContainer(for: old, configurations: ModelConfiguration(schema: old, url: url))
+        _ = populate(container!.mainContext)
+        container = nil
+        container = try Store.container(url: url)
+        let ctx = container!.mainContext
+        #expect(try ctx.fetchCount(FetchDescriptor<ExerciseSet>()) == 2)
+        ctx.insert(Routine(name: "Test day"))
+        try ctx.save()
+        #expect(try ctx.fetchCount(FetchDescriptor<Routine>()) == 1)
+    }
+
+    /// A routine follows its exercises when a backup's exercise joins one here by name.
+    @Test func routinesRoundTripAndFollowMergedExercises() throws {
+        let source = try Store.container(inMemory: true)
+        let (curls, _, _) = populate(source.mainContext)
+        source.mainContext.insert(Routine(name: "Arms", exerciseIDs: [curls.id]))
+        try source.mainContext.save()
+        let data = try Backup.make(from: source.mainContext, sleepTargetHours: 8).encoded()
+
+        let target = try Store.container(inMemory: true)
+        let local = Exercise(name: "Test curls", kind: .weighted)   // same name and type, different id
+        target.mainContext.insert(local)
+        try target.mainContext.save()
+        _ = try Backup.decode(data).restore(into: target.mainContext)
+        let r = try #require(try target.mainContext.fetch(FetchDescriptor<Routine>()).first)
+        #expect(r.name == "Arms" && r.exerciseIDs == [local.id])
+        _ = try Backup.decode(data).restore(into: target.mainContext)
+        #expect(try target.mainContext.fetchCount(FetchDescriptor<Routine>()) == 1)
+    }
+
     @Test func checkInsRoundTripThroughBackup() throws {
         let source = try Store.container(inMemory: true)
         source.mainContext.insert(CheckIn(day: "2026-03-01", sleepQuality: 5, energy: 4, soreness: 1, sleepHours: 7.5))

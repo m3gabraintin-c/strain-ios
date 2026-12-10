@@ -14,6 +14,14 @@ struct WorkoutSummary: Identifiable, Hashable {
     var distanceKm: Double? = nil
 }
 
+/// Watch readings taken while asleep, averaged over one night. Each is nil when not recorded.
+struct NightVitals: Hashable {
+    var breathsPerMinute: Double?
+    /// Blood oxygen, percent.
+    var oxygenPercent: Double?
+    var wristTempC: Double?
+}
+
 struct HealthSnapshot {
     var days: [Date: DayMetrics]   // keyed by start of day, phone's current time zone
     var workouts: [WorkoutSummary]
@@ -21,6 +29,8 @@ struct HealthSnapshot {
     var isSample: Bool
     /// Time in each sleep stage per wake day. Empty when Apple Health has no sleep.
     var sleepNights: [Date: SleepNight] = [:]
+    /// Breathing rate, blood oxygen and wrist temperature per wake day, from samples inside that night.
+    var nightVitals: [Date: NightVitals] = [:]
 
     static let empty = HealthSnapshot(days: [:], workouts: [], loadedAt: .now, isSample: false)
 
@@ -52,6 +62,10 @@ final class HealthModel {
         HKQuantityType(.distanceWalkingRunning),
         HKQuantityType(.distanceCycling),
         HKQuantityType(.distanceSwimming),
+        // Overnight readings, shown with each night's sleep.
+        HKQuantityType(.respiratoryRate),
+        HKQuantityType(.oxygenSaturation),
+        HKQuantityType(.appleSleepingWristTemperature),
     ]
 
     func refresh(useSampleData: Bool) async {
@@ -95,15 +109,62 @@ final class HealthModel {
         async let workouts = workouts(start, now)
 
         let (e, r, v, h, s, w) = try await (energy, resting, hrv, heart, sleep, workouts)
+        let vitals = try await nightVitals(s.nights, start)
 
         var days: [Date: DayMetrics] = [:]
         var d = start
         while d <= now {
             days[d] = DayMetrics(day: d, hrvMs: v[d], restingHR: r[d], sleepHours: s.hours[d],
-                                 activeEnergyKcal: e[d], heartRate: h[d])
+                                 activeEnergyKcal: e[d], heartRate: h[d], sleepNight: s.nights[d])
             d = cal.date(byAdding: .day, value: 1, to: d)!
         }
-        return HealthSnapshot(days: days, workouts: w, loadedAt: now, isSample: false, sleepNights: s.nights)
+        return HealthSnapshot(days: days, workouts: w, loadedAt: now, isSample: false, sleepNights: s.nights, nightVitals: vitals)
+    }
+
+    /// Averages each overnight reading over the samples whose middle falls inside a night.
+    private func nightVitals(_ nights: [Date: SleepNight], _ start: Date) async throws -> [Date: NightVitals] {
+        let from = nights.values.map(\.start).min() ?? start
+        let sorted = nights.values.sorted { $0.start < $1.start }
+        func perNight(_ xs: [HKQuantitySample], _ unit: HKUnit, scale: Double = 1) -> [Date: Double] {
+            var sum: [Date: (Double, Int)] = [:]
+            for x in xs {
+                let mid = x.startDate.addingTimeInterval(x.endDate.timeIntervalSince(x.startDate) / 2)
+                guard let n = sorted.first(where: { $0.start <= mid && mid <= $0.end }) else { continue }
+                let t = sum[n.wakeDay] ?? (0, 0)
+                sum[n.wakeDay] = (t.0 + x.quantity.doubleValue(for: unit) * scale, t.1 + 1)
+            }
+            return sum.mapValues { $0.0 / Double($0.1) }
+        }
+        async let breath = quantitySamples(.respiratoryRate, from)
+        async let oxygen = quantitySamples(.oxygenSaturation, from)
+        async let temp = quantitySamples(.appleSleepingWristTemperature, from)
+        let b = perNight(try await breath, .count().unitDivided(by: .minute()))
+        let o = perNight(try await oxygen, .percent(), scale: 100)
+        let t = perNight(try await temp, .degreeCelsius())
+        var out: [Date: NightVitals] = [:]
+        for day in Set(b.keys).union(o.keys).union(t.keys) {
+            out[day] = NightVitals(breathsPerMinute: b[day], oxygenPercent: o[day], wristTempC: t[day])
+        }
+        return out
+    }
+
+    private func quantitySamples(_ id: HKQuantityTypeIdentifier, _ from: Date) async throws -> [HKQuantitySample] {
+        try await HKSampleQueryDescriptor(
+            predicates: [.quantitySample(type: HKQuantityType(id), predicate: HKQuery.predicateForSamples(withStart: from, end: .now))],
+            sortDescriptors: []).result(for: store)
+    }
+
+    /// Heart rate readings during a workout, oldest first, for its heart rate zones.
+    func heartRates(during w: WorkoutSummary) async -> [(date: Date, bpm: Double)] {
+        let end = w.start.addingTimeInterval(w.duration)
+#if DEBUG && targetEnvironment(simulator)
+        if snapshot?.isSample == true { return SampleData.heartRates(w) }
+#endif
+        let query = HKSampleQueryDescriptor(
+            predicates: [.quantitySample(type: HKQuantityType(.heartRate), predicate: HKQuery.predicateForSamples(withStart: w.start, end: end))],
+            sortDescriptors: [SortDescriptor(\.startDate)])
+        let bpm = HKUnit.count().unitDivided(by: .minute())
+        return ((try? await query.result(for: store)) ?? []).map { ($0.startDate, $0.quantity.doubleValue(for: bpm)) }
     }
 
     private func daily(_ id: HKQuantityTypeIdentifier, _ option: HKStatisticsOptions, _ unit: HKUnit,

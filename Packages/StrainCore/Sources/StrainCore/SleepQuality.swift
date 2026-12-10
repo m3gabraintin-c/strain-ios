@@ -171,3 +171,37 @@ public struct SleepQuality: Equatable, Sendable {
         share >= range.lowerBound ? 100 : clamp(share / range.lowerBound * 100)
     }
 }
+
+/// When you usually fall asleep and wake up, and how much that varies.
+public struct SleepTiming: Equatable, Sendable {
+    /// Minutes after noon, so a bedtime either side of midnight averages sensibly (11 pm = 660, 1 am = 780).
+    public let bedtime: Double, wake: Double
+    /// Sample standard deviation in minutes.
+    public let bedtimeSD: Double, wakeSD: Double
+    public let nights: Int
+
+    /// Steady up to 30 min of variation, fairly steady up to 60, irregular above.
+    public var word: String { let v = (bedtimeSD + wakeSD) / 2; return v <= 30 ? "Steady" : v <= 60 ? "Fairly steady" : "Irregular" }
+}
+
+extension SleepMath {
+    /// Needs at least 3 nights.
+    public static func timing(_ nights: [SleepNight], calendar: Calendar) -> SleepTiming? {
+        guard nights.count >= 3 else { return nil }
+        func fromNoon(_ d: Date) -> Double {
+            let m = d.timeIntervalSince(calendar.startOfDay(for: d)) / 60
+            return (m < 720 ? m + 1440 : m) - 720
+        }
+        func stats(_ xs: [Double]) -> (Double, Double) {
+            let m = xs.reduce(0, +) / Double(xs.count)
+            return (m, (xs.reduce(0) { $0 + ($1 - m) * ($1 - m) } / Double(xs.count - 1)).squareRoot())
+        }
+        let (b, bsd) = stats(nights.map { fromNoon($0.start) }), (w, wsd) = stats(nights.map { fromNoon($0.end) })
+        return SleepTiming(bedtime: b, wake: w, bedtimeSD: bsd, wakeSD: wsd, nights: nights.count)
+    }
+
+    /// Hours short of the target, added up over the nights given. Nights above target don't pay debt back.
+    public static func debt(_ hours: [Double], targetHours: Double) -> Double {
+        hours.reduce(0) { $0 + max(0, targetHours - $1) }
+    }
+}

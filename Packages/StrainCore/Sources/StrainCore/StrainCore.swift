@@ -12,9 +12,13 @@ public struct DayMetrics: Sendable, Equatable {
     public var strengthLoad: Double?   // sum of session minutes x effort; nil = rest day
     public var heartRate: Double?      // daily average bpm, shown in Trends only
     public var feel: Double?           // 0-100 from the daily check-in (RecommendationEngine.feelScore)
+    /// Stages of the night ending this morning. With deep/REM/core recorded, sleep scores by quality, not hours alone.
+    public var sleepNight: SleepNight?
 
     public init(day: Date, hrvMs: Double? = nil, restingHR: Double? = nil, sleepHours: Double? = nil,
-                activeEnergyKcal: Double? = nil, strengthLoad: Double? = nil, heartRate: Double? = nil, feel: Double? = nil) {
+                activeEnergyKcal: Double? = nil, strengthLoad: Double? = nil, heartRate: Double? = nil, feel: Double? = nil,
+                sleepNight: SleepNight? = nil) {
+        self.sleepNight = sleepNight
         self.day = day
         self.hrvMs = hrvMs
         self.restingHR = restingHR
@@ -67,6 +71,8 @@ public struct ComponentScore: Sendable, Equatable {
     public var baselineMean: Double?  // nil for sleep (uses the target) and feel (already 0-100)
     public var baselineSD: Double?
     public var score: Double          // 0-100
+    /// Sleep only: the SleepQuality score used instead of hours ÷ target, when the night had stages.
+    public var sleepQuality: Double? = nil
 }
 
 public struct LoadResult: Sendable, Equatable {
@@ -137,8 +143,10 @@ public struct RecommendationEngine: Sendable {
             components.append(c)
         }
         if let v = todayMetrics?.sleepHours, sleepTargetHours > 0 {
+            // A night with stages scores by quality (duration is 40% of it); otherwise by hours alone.
+            let q = todayMetrics?.sleepNight.flatMap { $0.hasStages ? SleepQuality.assess($0, targetHours: sleepTargetHours).score : nil }
             components.append(ComponentScore(kind: .sleep, value: v, baselineMean: nil, baselineSD: nil,
-                                             score: clamp(v / sleepTargetHours * 100)))
+                                             score: q ?? clamp(v / sleepTargetHours * 100), sleepQuality: q))
         }
         if let f = todayMetrics?.feel {
             components.append(ComponentScore(kind: .feel, value: f, baselineMean: nil, baselineSD: nil, score: clamp(f)))
@@ -235,6 +243,7 @@ public struct RecommendationEngine: Sendable {
         switch c.kind {
         case .sleep:
             return "You slept \(fmt(c.value, 1)) h, \(fmt(c.value / sleepTargetHours * 100, 0))% of your \(fmt(sleepTargetHours, 1)) h target."
+                + (c.sleepQuality.map { " Sleep quality \(fmt($0, 0)) of 100." } ?? "")
         case .feel:
             let word = c.score >= 80 ? "great" : c.score >= 60 ? "good" : c.score >= 40 ? "okay" : c.score >= 20 ? "tired" : "rough"
             return "Your check-in says you feel \(word) today."

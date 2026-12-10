@@ -1,3 +1,4 @@
+import Charts
 import SwiftUI
 import StrainCore
 
@@ -27,6 +28,7 @@ extension SleepStage {
 struct SleepNightCard: View {
     let nights: [Date: SleepNight]
     let sleepTarget: Double
+    var vitals: [Date: NightVitals] = [:]
     @State private var shown: Date?
 
     var body: some View {
@@ -68,6 +70,7 @@ struct SleepNightCard: View {
                     StageRow(stage: stage, hours: night.hours(stage),
                              share: stage.isAsleep ? night.hours(stage) / max(night.asleepHours, 0.01) : nil)
                 }
+                if let v = vitals[day] { vitalsGrid(v, day) }
                 ForEach(q.notes, id: \.self) { note in
                     Label(note, systemImage: "info.circle").font(.footnote).foregroundStyle(.secondary)
                 }
@@ -98,6 +101,29 @@ struct SleepNightCard: View {
         }
     }
 
+    /// Each reading next to its average over the other nights, so an unusual night stands out.
+    private func usual(_ kp: KeyPath<NightVitals, Double?>, except day: Date) -> Double? {
+        let xs = vitals.filter { $0.key != day }.compactMap { $0.value[keyPath: kp] }
+        return xs.count >= 3 ? xs.reduce(0, +) / Double(xs.count) : nil
+    }
+
+    @ViewBuilder private func vitalsGrid(_ v: NightVitals, _ day: Date) -> some View {
+        Text("Overnight").font(.subheadline.weight(.semibold)).padding(.top, 4)
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 100), spacing: 8)], spacing: 8) {
+            if let b = v.breathsPerMinute {
+                StatTile(title: "Breathing", value: formatted(b, 1, "/min"), detail: usual(\.breathsPerMinute, except: day).map { "usual \(formatted($0, 1, "/min"))" })
+            }
+            if let o = v.oxygenPercent {
+                StatTile(title: "Blood oxygen", value: formatted(o, 0, "%"), detail: usual(\.oxygenPercent, except: day).map { "usual \(formatted($0, 0, "%"))" })
+            }
+            if let t = v.wristTempC {
+                StatTile(title: "Wrist temperature", value: formatted(t, 1, "°C"),
+                         detail: usual(\.wristTempC, except: day).map { u in (t - u >= 0 ? "+" : "") + formatted(t - u, 1, "°C") + " vs usual" })
+            }
+        }
+        Caption("From your Apple Watch while asleep. A night well above your usual breathing rate or wrist temperature can come before illness. This is not a medical measurement.")
+    }
+
     private func title(_ day: Date) -> String {
         Calendar.autoupdatingCurrent.isDateInToday(day) ? "Last night" : "Night ending " + day.formatted(.dateTime.weekday(.abbreviated).day().month())
     }
@@ -106,7 +132,7 @@ struct SleepNightCard: View {
         let r = SleepQualityRules()
         let pct = { (x: Double) in "\(Int((x * 100).rounded()))%" }
         return q.usesStages
-            ? "Duration \(pct(r.durationWeight)), deep sleep \(pct(r.deepWeight)), REM \(pct(r.remWeight)) and unbroken sleep \(pct(r.continuityWeight)). Deep and REM score 100 at or above the low end of their typical share and fall in a straight line to 0 below it. Unbroken sleep scores 100 when at least \(pct(r.goodEfficiency)) of the night is asleep, 0 at \(pct(r.poorEfficiency)). Typical ranges vary from person to person. This score doesn't change your recovery score, which uses duration."
+            ? "Duration \(pct(r.durationWeight)), deep sleep \(pct(r.deepWeight)), REM \(pct(r.remWeight)) and unbroken sleep \(pct(r.continuityWeight)). Deep and REM score 100 at or above the low end of their typical share and fall in a straight line to 0 below it. Unbroken sleep scores 100 when at least \(pct(r.goodEfficiency)) of the night is asleep, 0 at \(pct(r.poorEfficiency)). Typical ranges vary from person to person. This score is the sleep part of your recovery score."
             : "Without stages, only duration counts: asleep hours ÷ your sleep target. With an Apple Watch worn to bed, deep sleep, REM and time awake count too."
     }
 }
@@ -154,4 +180,66 @@ struct StageRow: View {
 /// "7 h 24 min", "45 min".
 func hoursText(_ h: Double) -> String {
     Duration.seconds(h * 3600).formatted(.units(allowed: [.hours, .minutes], width: .abbreviated))
+}
+
+/// Sleep debt, usual bed and wake times, and the last 14 nights by stage.
+struct SleepPatternCard: View {
+    let snapshot: HealthSnapshot
+    let sleepTarget: Double
+    private var calendar: Calendar { .autoupdatingCurrent }
+
+    var body: some View {
+        let today = calendar.startOfDay(for: .now)
+        let days = (0..<14).map { calendar.date(byAdding: .day, value: -$0, to: today)! }
+        let week = days.prefix(7).compactMap { snapshot.days[$0]?.sleepHours }
+        let recent = days.compactMap { snapshot.sleepNights[$0] }
+        Card {
+            CardHeader(title: "Sleep pattern", symbol: "calendar", color: Theme.sleep, trailing: "last 14 nights")
+            if week.isEmpty && recent.isEmpty {
+                NoDataHelp(what: "sleep")
+            } else {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), spacing: 10)], spacing: 10) {
+                    if !week.isEmpty {
+                        let debt = SleepMath.debt(week, targetHours: sleepTarget)
+                        StatTile(title: "Sleep debt", value: debt < 1 / 60 ? "None" : hoursText(debt),
+                                 detail: "short of your target over \(week.count) of the last 7 nights")
+                    }
+                    if let t = SleepMath.timing(recent, calendar: calendar) {
+                        StatTile(title: "Usually asleep", value: clock(t.bedtime), detail: "± \(Int(t.bedtimeSD.rounded())) min")
+                        StatTile(title: "Usually awake", value: clock(t.wake), detail: "± \(Int(t.wakeSD.rounded())) min")
+                        StatTile(title: "Consistency", value: t.word, detail: "\(t.nights) nights")
+                    }
+                }
+                if SleepMath.timing(recent, calendar: calendar) != nil {
+                    Caption("Going to bed and waking at similar times each day helps you feel rested, even with the same hours of sleep. Steady: within about 30 minutes.")
+                }
+                if recent.contains(where: \.hasStages) { stageChart(recent) }
+            }
+        }
+    }
+
+    private func stageChart(_ nights: [SleepNight]) -> some View {
+        let order: [SleepStage] = [.deep, .core, .rem, .unspecified, .awake]
+        let marks = nights.flatMap { n in order.filter { n.hours($0) > 0 }.map { (n.wakeDay, $0, n.hours($0)) } }
+        return VStack(alignment: .leading, spacing: 6) {
+            Chart(Array(marks.enumerated()), id: \.offset) { _, m in
+                BarMark(x: .value("Night", m.0, unit: .day), y: .value("Hours", m.2))
+                    .foregroundStyle(by: .value("Stage", m.1.name))
+            }
+            .chartForegroundStyleScale(domain: order.map(\.name), range: order.map(\.color))
+            .chartXAxis { AxisMarks(values: .stride(by: .day, count: 3)) { _ in AxisValueLabel(format: .dateTime.day().month(.abbreviated)) } }
+            .frame(height: 190)
+            .accessibilityLabel("Hours in each sleep stage, last 14 nights")
+            ChartTable(rows: nights.sorted { $0.wakeDay > $1.wakeDay }.map { n in
+                (n.wakeDay.formatted(.dateTime.weekday(.abbreviated).day().month()),
+                 order.filter { n.hours($0) > 0 }.map { "\($0.name) \(hoursText(n.hours($0)))" }.joined(separator: ", "))
+            })
+        }
+    }
+
+    /// Minutes after noon → "11:10 pm".
+    private func clock(_ minutesFromNoon: Double) -> String {
+        let noon = calendar.startOfDay(for: .now).addingTimeInterval(12 * 3600)
+        return noon.addingTimeInterval(minutesFromNoon.rounded() * 60).formatted(date: .omitted, time: .shortened)
+    }
 }

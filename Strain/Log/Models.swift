@@ -102,8 +102,24 @@ final class ExerciseSet {
     }
 }
 
+/// A saved list of exercises in order, such as "Push day", for logging a whole session quickly.
+@Model
+final class Routine {
+    @Attribute(.unique) var id: UUID
+    var name: String
+    var exerciseIDs: [UUID]
+    var createdAt: Date
+
+    init(id: UUID = UUID(), name: String, exerciseIDs: [UUID] = [], createdAt: Date = .now) {
+        self.id = id
+        self.name = name
+        self.exerciseIDs = exerciseIDs
+        self.createdAt = createdAt
+    }
+}
+
 enum Store {
-    static let schema = Schema([Exercise.self, TrainingSession.self, ExerciseSet.self, CheckIn.self])
+    static let schema = Schema([Exercise.self, TrainingSession.self, ExerciseSet.self, CheckIn.self, Routine.self])
 
     static func container(inMemory: Bool = false, url: URL? = nil) throws -> ModelContainer {
         let config = url.map { ModelConfiguration(schema: schema, url: $0) }

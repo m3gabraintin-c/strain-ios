@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 
 struct SettingsView: View {
     @Environment(\.modelContext) private var context
+    @Environment(HealthModel.self) private var health
     @AppStorage(Prefs.sleepTarget) private var sleepTarget = 8.5
     @AppStorage(Prefs.sampleData) private var sampleData = false
     @AppStorage(Prefs.weightUnit) private var unit = WeightUnit.current.rawValue
@@ -38,10 +39,20 @@ struct SettingsView: View {
                             Text("Manage exercises")
                         }
                     }
+                    NavigationLink { RoutinesView() } label: {
+                        HStack(spacing: 12) {
+                            IconChip(symbol: "list.number", color: Theme.strength)
+                            Text("Routines")
+                        }
+                    }
                 }
                 Section {
                     Button("Export full backup (JSON)", systemImage: "square.and.arrow.up") { export(json: true) }
                     Button("Export sets (CSV)", systemImage: "tablecells") { export(json: false) }
+                    Button("Export sleep nights (CSV)", systemImage: "bed.double") { exportHealth(sleep: true) }
+                        .disabled(health.snapshot?.sleepNights.isEmpty ?? true)
+                    Button("Export Apple Health workouts (CSV)", systemImage: "figure.run") { exportHealth(sleep: false) }
+                        .disabled(health.snapshot?.workouts.isEmpty ?? true)
                     Button("Restore from backup", systemImage: "square.and.arrow.down") { confirmRestore = true }
                 } header: {
                     Text("Backup")
@@ -110,6 +121,15 @@ struct SettingsView: View {
         } catch {
             message = "Export failed: \(error.localizedDescription)"
         }
+    }
+
+    /// Sleep and workouts as read from Apple Health (the last \(HealthModel.historyDays) days), for a spreadsheet.
+    private func exportHealth(sleep: Bool) {
+        guard let s = health.snapshot else { return }
+        let date = Calendar.autoupdatingCurrent.dayKey()
+        exportDoc = ExportFile(data: Data((sleep ? HealthCSV.sleep(s) : HealthCSV.workouts(s)).utf8))
+        exportType = .commaSeparatedText
+        exportName = (s.isSample ? "SAMPLE-" : "") + (sleep ? "Strain-Sleep-" : "Strain-Workouts-") + date
     }
 
     private func restore(_ result: Result<URL, Error>) {

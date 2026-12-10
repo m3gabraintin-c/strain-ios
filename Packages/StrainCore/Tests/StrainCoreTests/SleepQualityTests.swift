@@ -60,3 +60,36 @@ private func s(_ stage: SleepStage, _ from: Double, _ to: Double) -> (stage: Sle
     rules.deepShare = 0.10...0.20
     #expect(SleepQuality.assess(night, targetHours: 8, rules: rules).parts[1].score == 100)
 }
+
+@Test func recoveryUsesQualityOnlyWhenStagesExist() {
+    let day = utc.startOfDay(for: night0)
+    let staged = SleepNight(wakeDay: day, start: at(0), end: at(6), hours: [.deep: 0.3, .rem: 0.6, .core: 5.1, .awake: 1])
+    let engine = RecommendationEngine(calendar: utc, sleepTargetHours: 8)
+    let a = engine.assess(today: day, days: [DayMetrics(day: day, sleepHours: 6, feel: 50, sleepNight: staged)], firstLogDay: nil, sickOrInjured: false)
+    let sleep = a.components.first { $0.kind == .sleep }!
+    #expect(sleep.sleepQuality == SleepQuality.assess(staged, targetHours: 8).score && sleep.score == sleep.sleepQuality)
+    let plain = SleepNight(wakeDay: day, start: at(0), end: at(6), hours: [.unspecified: 6])
+    let b = engine.assess(today: day, days: [DayMetrics(day: day, sleepHours: 6, feel: 50, sleepNight: plain)], firstLogDay: nil, sickOrInjured: false)
+    #expect(b.components.first { $0.kind == .sleep }!.score == 75)
+}
+
+@Test func timingAveragesAcrossMidnight() throws {
+    let base = utc.startOfDay(for: night0)
+    let nights = [(-60.0, 420.0), (60, 480), (0, 450)].enumerated().map { i, t in
+        let d = base.addingTimeInterval(Double(i) * 86400)
+        return SleepNight(wakeDay: d, start: d.addingTimeInterval(t.0 * 60), end: d.addingTimeInterval(t.1 * 60), hours: [.core: 7])
+    }
+    let t = try #require(SleepMath.timing(nights, calendar: utc))
+    #expect(t.bedtime == 720 && t.bedtimeSD == 60)   // midnight, ± 1 h: 11 pm and 1 am don't average to noon
+    #expect(t.wake == 1170 && t.wakeSD == 30)        // 7:30 am
+    #expect(t.word == "Fairly steady")
+    #expect(SleepMath.timing(Array(nights.prefix(2)), calendar: utc) == nil)
+    #expect(SleepMath.debt([7, 9, 6.5], targetHours: 8) == 2.5)
+}
+
+@Test func oneRepMaxOnlyInReliableRange() {
+    #expect(ProgressMath.estimatedOneRepMax(weightKg: 100, reps: 1) == 100)
+    #expect(ProgressMath.estimatedOneRepMax(weightKg: 90, reps: 10) == 120)
+    #expect(ProgressMath.estimatedOneRepMax(weightKg: 50, reps: 20) == nil)
+    #expect(ProgressMath.estimatedOneRepMax(weightKg: 0, reps: 5) == nil)
+}

@@ -35,8 +35,10 @@ func kindKey(_ k: RecoveryKind) -> String {
     switch k { case .hrv: "hrv"; case .restingHR: "restingHR"; case .sleep: "sleep"; case .feel: "feel" }
 }
 func opt(_ x: Double?) -> Any { x.map { $0 as Any } ?? NSNull() }
+let stageNames = ["deep", "rem", "core", "unspecified", "awake"]
 
 var rng = RNG(state: 20261210)
+var nightRng = RNG(state: 7)   // separate, so adding nights left the other cases unchanged
 var engineCases: [[String: Any]] = []
 for n in 0..<400 {
     let today = shift(origin, rng.int(0, 300))
@@ -60,9 +62,21 @@ for n in 0..<400 {
             strengthLoad: firstLog != nil && d >= firstLog! && rng.chance(0.4) ? Double(rng.int(10, 90) * rng.int(1, 10)) : nil,
             heartRate: nil,
             feel: rng.chance(checkIns) ? RecommendationEngine.feelScore(sleepQuality: rng.int(1, 5), energy: rng.int(1, 5), soreness: rng.int(1, 5)) : nil)
-        days.append(m)
+        var m2 = m
+        var night: Any = NSNull()
+        if n % 2 == 1, let h = m.sleepHours {   // half the cases: a night with stages (or, now and then, without)
+            let deep = nightRng.range(0.02, 0.3), rem = nightRng.range(0.05, 0.35), staged = nightRng.chance(0.85)
+            let hours: [SleepStage: Double] = staged ? [.deep: h * deep, .rem: h * rem, .core: h * (1 - deep - rem), .awake: nightRng.range(0, 2)]
+                                                     : [.unspecified: h]
+            let end = d.addingTimeInterval(7 * 3600)
+            m2.sleepNight = SleepNight(wakeDay: d, start: end.addingTimeInterval(-(h + 1) * 3600), end: end, hours: hours)
+            night = ["start": m2.sleepNight!.start.timeIntervalSince1970 * 1000, "end": end.timeIntervalSince1970 * 1000,
+                     "hours": Dictionary(uniqueKeysWithValues: hours.map { (stageNames[$0.key.rawValue], $0.value) })] as [String: Any]
+        }
+        days.append(m2)
         jsDays[key(d)] = ["hrvMs": opt(m.hrvMs), "restingHR": opt(m.restingHR), "sleepHours": opt(m.sleepHours),
-                          "activeEnergyKcal": opt(m.activeEnergyKcal), "strengthLoad": opt(m.strengthLoad), "feel": opt(m.feel)]
+                          "activeEnergyKcal": opt(m.activeEnergyKcal), "strengthLoad": opt(m.strengthLoad), "feel": opt(m.feel),
+                          "sleepNight": night]
     }
     let sick = rng.chance(0.05)
     let target = [7.0, 7.5, 8.0, 8.5, 9.0][rng.int(0, 4)]
@@ -126,7 +140,6 @@ for q in 1...5 { for e in 1...5 { for s in 1...5 { feelCases.append([q, e, s]) }
 let feel = feelCases.map { ["input": $0, "score": round6(RecommendationEngine.feelScore(sleepQuality: $0[0], energy: $0[1], soreness: $0[2]))] as [String: Any] }
 
 // Sleep stages: random overlapping records of every stage, then the quality of each night.
-let stageNames = ["deep", "rem", "core", "unspecified", "awake"]
 var stageCases: [[String: Any]] = []
 for _ in 0..<60 {
     var samples: [(stage: SleepStage, interval: DateInterval)] = []

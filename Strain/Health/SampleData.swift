@@ -11,6 +11,7 @@ enum SampleData {
         var days: [Date: DayMetrics] = [:]
         var workouts: [WorkoutSummary] = []
         var nights: [Date: SleepNight] = [:]
+        var vitals: [Date: NightVitals] = [:]
         for i in 0..<count {
             let d = cal.date(byAdding: .day, value: -i, to: today)!
             let asleep = 7.4 + rng.normal() * 0.8, deep = 0.12 + rng.unit() * 0.1, rem = 0.17 + rng.unit() * 0.08
@@ -23,7 +24,10 @@ enum SampleData {
                                  restingHR: 56 + rng.normal() * 2,
                                  sleepHours: asleep,
                                  activeEnergyKcal: (i == 0 ? 0.4 : 1) * (550 + rng.normal() * 120),
-                                 heartRate: 72 + rng.normal() * 4)
+                                 heartRate: 72 + rng.normal() * 4,
+                                 sleepNight: nights[d])
+            vitals[d] = NightVitals(breathsPerMinute: 14 + rng.normal() * 0.6, oxygenPercent: min(100, 96.5 + rng.normal() * 0.8),
+                                    wristTempC: i % 4 == 3 ? nil : 35.2 + rng.normal() * 0.25)
             if i % 3 == 1 {
                 workouts.append(WorkoutSummary(id: UUID(), name: i % 2 == 0 ? "Running" : "Walking",
                                                start: d.addingTimeInterval(18 * 3600),
@@ -32,7 +36,17 @@ enum SampleData {
                                                distanceKm: 3 + rng.unit() * 4))
             }
         }
-        return HealthSnapshot(days: days, workouts: workouts, loadedAt: Date(), isSample: true, sleepNights: nights)
+        return HealthSnapshot(days: days, workouts: workouts, loadedAt: Date(), isSample: true, sleepNights: nights, nightVitals: vitals)
+    }
+
+    /// Readings every 10 s: a warm-up, a steady middle and a push near the end.
+    static func heartRates(_ w: WorkoutSummary) -> [(date: Date, bpm: Double)] {
+        var rng = SplitMix(seed: UInt64(abs(w.start.timeIntervalSince1970)))
+        return stride(from: 0.0, through: w.duration, by: 10).map { t in
+            let f = t / max(w.duration, 1)
+            let base = f < 0.15 ? 100 + f / 0.15 * 30 : f > 0.85 ? 150 + (f - 0.85) / 0.15 * 20 : 132
+            return (w.start.addingTimeInterval(t), base + rng.normal() * 4)
+        }
     }
 }
 

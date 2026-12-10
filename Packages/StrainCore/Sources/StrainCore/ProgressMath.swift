@@ -30,6 +30,12 @@ public enum ProgressMath {
         return out
     }
 
+    /// Estimated one-rep max (Epley: kg × (1 + reps ÷ 30)). Only from 1–12 reps with weight; beyond that it's guesswork.
+    public static func estimatedOneRepMax(weightKg: Double, reps: Int) -> Double? {
+        guard weightKg > 0, (1...12).contains(reps) else { return nil }
+        return reps == 1 ? weightKg : weightKg * (1 + Double(reps) / 30)
+    }
+
     /// Weekly totals keyed by week start: reps for bodyweight, reps x kg for weighted.
     public static func weeklyVolume(_ sets: [SetRecord], repsOnly: Bool, calendar: Calendar) -> [Date: Double] {
         var out: [Date: Double] = [:]

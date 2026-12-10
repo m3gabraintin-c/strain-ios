@@ -2,7 +2,8 @@
 // plus the Baseline and load-gauge helpers from Strain/Shared/DesignSystem.swift.
 // Keep in step with the Swift: web-tests/engine.test.js compares both on generated cases.
 // Days are local calendar days written "YYYY-MM-DD"; `days` maps such keys to DayMetrics objects:
-// { hrvMs, restingHR, sleepHours, activeEnergyKcal, strengthLoad, heartRate, feel }, null/undefined = no data.
+// { hrvMs, restingHR, sleepHours, activeEnergyKcal, strengthLoad, heartRate, feel, sleepNight }, null/undefined = no data.
+// sleepNight: { start, end, hours: { deep, rem, core, unspecified, awake } } from sleepNightsByWakeDay.
 
 export const BASELINE_DAYS = 28, MIN_BASELINE_DAYS = 14, MIN_LOG_HISTORY_DAYS = 14;
 export const KINDS = ["hrv", "restingHR", "sleep", "feel"];
@@ -84,7 +85,8 @@ function zScored(kind, value, base, inverted) {
 
 function describe(c, sleepTarget) {
   if (c.kind === "sleep")
-    return `You slept ${fmt(c.value, 1)} h, ${fmt(c.value / sleepTarget * 100, 0)}% of your ${fmt(sleepTarget, 1)} h target.`;
+    return `You slept ${fmt(c.value, 1)} h, ${fmt(c.value / sleepTarget * 100, 0)}% of your ${fmt(sleepTarget, 1)} h target.`
+      + (c.sleepQuality != null ? ` Sleep quality ${fmt(c.sleepQuality, 0)} of 100.` : "");
   if (c.kind === "feel") {
     const word = c.score >= 80 ? "great" : c.score >= 60 ? "good" : c.score >= 40 ? "okay" : c.score >= 20 ? "tired" : "rough";
     return `Your check-in says you feel ${word} today.`;
@@ -132,8 +134,12 @@ export function assess({ today, days, firstLogDay = null, sick = false, sleepTar
   const components = [];
   if (ready && has(t?.hrvMs)) { const c = zScored("hrv", t.hrvMs, baseline.map(m => m.hrvMs).filter(has), false); if (c) components.push(c); }
   if (ready && has(t?.restingHR)) { const c = zScored("restingHR", t.restingHR, baseline.map(m => m.restingHR).filter(has), true); if (c) components.push(c); }
-  if (has(t?.sleepHours) && sleepTarget > 0)
-    components.push({ kind: "sleep", value: t.sleepHours, baselineMean: null, baselineSD: null, score: clamp(t.sleepHours / sleepTarget * 100) });
+  if (has(t?.sleepHours) && sleepTarget > 0) {
+    // A night with stages scores by quality (duration is 40% of it); otherwise by hours alone.
+    const q = t.sleepNight && hasStages(t.sleepNight) ? sleepQuality(t.sleepNight, sleepTarget).score : null;
+    components.push({ kind: "sleep", value: t.sleepHours, baselineMean: null, baselineSD: null,
+                      score: q ?? clamp(t.sleepHours / sleepTarget * 100), sleepQuality: q });
+  }
   if (has(t?.feel)) components.push({ kind: "feel", value: t.feel, baselineMean: null, baselineSD: null, score: clamp(t.feel) });
   const missing = ["hrv", "restingHR", "sleep"].filter(k => !components.some(c => c.kind === k)).map(k => lowerFirst(KIND_NAME[k]));
 

@@ -118,6 +118,7 @@ struct ExerciseProgressView: View {
                 Caption((repsFirst ? "" : "Volume = reps × \(unit.rawValue)\(exercise.perArm ? " per arm" : ""). ") + "Tap a week for its total.")
                 ChartTable(rows: weeks.reversed().map { ("Week of " + $0.week.formatted(.dateTime.day().month()), format($0.value)) })
             }
+            if !repsFirst { oneRepMax(records) }
             Card {
                 CardHeader(title: "Personal bests", symbol: "trophy.fill", color: Theme.energy)
                 ForEach(Array(pbs.reversed().enumerated()), id: \.offset) { index, pb in
@@ -135,6 +136,29 @@ struct ExerciseProgressView: View {
             }
         }
         .navigationTitle(exercise.name)
+    }
+
+    /// Best estimated one-rep max overall and per week, so progress shows even when reps and weight both change.
+    @ViewBuilder private func oneRepMax(_ records: [SetRecord]) -> some View {
+        let unit = WeightUnit(rawValue: unitRaw) ?? .kg
+        let cal = Calendar.autoupdatingCurrent
+        let estimates = records.compactMap { r in ProgressMath.estimatedOneRepMax(weightKg: r.weightKg, reps: r.reps).map { (r, $0) } }
+        if let top = estimates.max(by: { $0.1 < $1.1 }) {
+            let weeks = exercise.weeklyPoints(12).map { w in
+                (week: w.week, value: unit.value(estimates.filter { cal.isDate($0.0.date, equalTo: w.week, toGranularity: .weekOfYear) }
+                    .map(\.1).max() ?? 0))
+            }
+            let format: (Double) -> String = { v in v == 0 ? "no sets" : unit.text(unit.kg(v)) }
+            Card {
+                CardHeader(title: "Estimated one-rep max", symbol: "scalemass.fill", color: Theme.strength,
+                           trailing: unit.text(top.1) + (exercise.perArm ? " per arm" : ""))
+                WeekBars(points: weeks, highlightLast: true, showAxes: true, format: format)
+                    .frame(minHeight: 160)
+                    .accessibilityLabel("Best estimated one-rep max each week, last 12 weeks")
+                Caption("The most you could likely lift once, worked out from your sets of 1–12 reps (weight × (1 + reps ÷ 30)). Best: \(exercise.describe(top.0)) on \(top.0.date.formatted(date: .abbreviated, time: .omitted)). An estimate, not a target: don't test it without a spotter.")
+                ChartTable(rows: weeks.reversed().map { ("Week of " + $0.week.formatted(.dateTime.day().month()), format($0.value)) })
+            }
+        }
     }
 
     private func stat(_ title: String, _ value: String, _ symbol: String) -> some View {
