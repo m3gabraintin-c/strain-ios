@@ -46,3 +46,48 @@ public enum ProgressMath {
         return out
     }
 }
+
+/// What to try next for one exercise, shown on the Log screen. Fills the fields only when tapped.
+public struct NextSet: Sendable, Equatable {
+    public enum Kind: String, Sendable { case addRep, addWeight, repeatSet }
+    public var kind: Kind
+    public var reps: Int
+    public var weightKg: Double
+    public var reason: String
+}
+
+extension ProgressMath {
+    public static let kgPerPound = 1 / 2.2046226218
+
+    /// From the last 3 sessions (each one's sets, any order). A session's target is the reps of its first set at its top weight;
+    /// it's hit when every set at that weight matches it. All hit: +1 rep (bodyweight) or the smallest weight step (2.5 kg or 5 lb).
+    /// Reps dropped, within a session or against the previous one at the same weight: repeat. Fewer than 3 sessions: nil.
+    public static func nextSet(sessions: [[SetRecord]], repsFirst: Bool, pounds: Bool) -> NextSet? {
+        let recent = sessions.filter { !$0.isEmpty }
+            .map { $0.sorted { $0.date < $1.date } }
+            .sorted { $0.last!.date < $1.last!.date }
+            .suffix(3)
+        guard recent.count == 3 else { return nil }
+        var held = true
+        var previous: (kg: Double, target: Int)?
+        for sets in recent {
+            let top = sets.map(\.weightKg).max()!
+            let working = sets.filter { $0.weightKg == top }
+            let target = working[0].reps
+            if working.contains(where: { $0.reps < target }) { held = false }
+            if let p = previous, p.kg == top, target < p.target { held = false }
+            previous = (top, target)
+        }
+        let (kg, target) = previous!
+        guard held else {
+            return NextSet(kind: .repeatSet, reps: target, weightKg: kg,
+                           reason: "Your reps dropped in a recent session, so repeat the same weight and reps.")
+        }
+        if repsFirst {
+            return NextSet(kind: .addRep, reps: target + 1, weightKg: kg,
+                           reason: "You hit your target reps on every set in your last 3 sessions, so try one more rep.")
+        }
+        return NextSet(kind: .addWeight, reps: target, weightKg: kg + (pounds ? 5 * kgPerPound : 2.5),
+                       reason: "You hit your target reps on every set in your last 3 sessions, so try \(pounds ? "5 lb" : "2.5 kg") more.")
+    }
+}

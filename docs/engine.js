@@ -180,6 +180,29 @@ export function personalBests(sets, repsFirst) {
     if (!out.length || isBetter(s, out[out.length - 1], repsFirst)) out.push(s);
   return out;
 }
+export const KG_PER_POUND = 1 / 2.2046226218;
+/**
+ * Next-set suggestion from the last 3 sessions (Swift: ProgressMath.nextSet). `sessions`: arrays of { date, reps, weightKg }.
+ * A session's target is the reps of its first set at its top weight; every set at that weight must match it.
+ * All hit: +1 rep (repsFirst) or the smallest weight step (2.5 kg / 5 lb). Reps dropped: repeat. Under 3 sessions: null.
+ */
+export function nextSet(sessions, repsFirst, pounds) {
+  const recent = sessions.filter(s => s.length).map(s => [...s].sort((a, b) => a.date - b.date))
+    .sort((a, b) => a[a.length - 1].date - b[b.length - 1].date).slice(-3);
+  if (recent.length < 3) return null;
+  let held = true, prev = null;
+  for (const sets of recent) {
+    const top = Math.max(...sets.map(s => s.weightKg)), working = sets.filter(s => s.weightKg === top), target = working[0].reps;
+    if (working.some(s => s.reps < target)) held = false;
+    if (prev && prev.kg === top && target < prev.target) held = false;
+    prev = { kg: top, target };
+  }
+  const { kg, target } = prev;
+  if (!held) return { kind: "repeatSet", reps: target, weightKg: kg, reason: "Your reps dropped in a recent session, so repeat the same weight and reps." };
+  const hit = "You hit your target reps on every set in your last 3 sessions, so ";
+  if (repsFirst) return { kind: "addRep", reps: target + 1, weightKg: kg, reason: hit + "try one more rep." };
+  return { kind: "addWeight", reps: target, weightKg: kg + (pounds ? 5 * KG_PER_POUND : 2.5), reason: hit + `try ${pounds ? "5 lb" : "2.5 kg"} more.` };
+}
 /** Start of the week containing `date`, as a day key. `firstDay`: 1 = Monday ... 7 = Sunday. */
 export function weekStart(date, firstDay) {
   const d = new Date(date.getFullYear(), date.getMonth(), date.getDate());

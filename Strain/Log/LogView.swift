@@ -32,6 +32,13 @@ struct LogView: View {
     }
     private func setsToday(_ ex: Exercise) -> Int { todaySession?.sets.filter { $0.exercise?.id == ex.id }.count ?? 0 }
     private var todaySession: TrainingSession? { sessions.first { calendar.isDateInToday($0.date) } }
+    /// From sessions before today, so it doesn't change while you log.
+    private func suggestion(_ ex: Exercise) -> NextSet? {
+        let past = ex.sets.filter { $0.session.map { !calendar.isDateInToday($0.date) } ?? false }
+        let bySession = Dictionary(grouping: past) { $0.session!.id }.values
+            .map { $0.map { SetRecord(date: $0.createdAt, reps: $0.reps, weightKg: $0.weightKg) } }
+        return ProgressMath.nextSet(sessions: Array(bySession), repsFirst: ex.kind == .bodyweight, pounds: WeightUnit.current == .lb)
+    }
 
     var body: some View {
         NavigationStack {
@@ -91,6 +98,21 @@ struct LogView: View {
                     }
                 }
                 if let ex = selected {
+                    if let next = suggestion(ex) {
+                        Section("Suggested next set") {
+                            // Fills the fields only; you still tap Add set.
+                            Button { reps = next.reps; weight = next.weightKg } label: {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Label(ex.describe(SetRecord(date: .now, reps: next.reps, weightKg: next.weightKg)),
+                                          systemImage: next.kind == .repeatSet ? "equal.circle" : "arrow.up.circle")
+                                        .font(.body.weight(.semibold))
+                                    Text(next.reason).font(.footnote).foregroundStyle(.secondary)
+                                }
+                            }
+                            .tint(.primary)
+                            .accessibilityHint("Fills in reps and weight")
+                        }
+                    }
                     Section {
                         Stepper(value: $reps, in: 0...1000) {
                             LabeledContent("Reps") {

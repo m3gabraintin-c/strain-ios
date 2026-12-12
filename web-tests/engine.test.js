@@ -63,6 +63,15 @@ test("progress maths matches Swift", () => {
   }
 });
 
+test("next-set suggestion matches Swift", () => {
+  golden.nextSet.forEach((c, i) => {
+    const n = E.nextSet(c.sessions, c.repsFirst, c.pounds), x = c.expected;
+    if (x === null) return assert.equal(n, null, `case ${i}`);
+    assert.deepEqual([n.kind, n.reps, n.reason], [x.kind, x.reps, x.reason], `case ${i}`);
+    near(n.weightKg, x.weightKg, `case ${i} weight`);
+  });
+});
+
 // Same cases as timingAveragesAcrossMidnight and oneRepMaxOnlyInReliableRange in SleepQualityTests.swift (tests run with TZ=UTC).
 test("sleep timing, debt and one-rep max match Swift", () => {
   const base = Date.UTC(2026, 2, 1);

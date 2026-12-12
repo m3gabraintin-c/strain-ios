@@ -166,6 +166,26 @@ for _ in 0..<60 {
     ])
 }
 
-let out: [String: Any] = ["feel": feel, "engine": engineCases, "sleep": sleepCases, "progress": progressCases, "stages": stageCases]
+// Next-set suggestions: random sessions with warm-ups, drops and weight changes. Generated last so earlier cases keep their numbers.
+var nextSetCases: [[String: Any]] = []
+for _ in 0..<80 {
+    var sessions: [[SetRecord]] = (0..<rng.int(0, 5)).map { day in
+        let kg = Double(rng.int(0, 4)) * 2.5, target = rng.int(5, 8)
+        return (0..<rng.int(0, 4)).map { i in
+            SetRecord(date: origin.addingTimeInterval(Double(day) * 86400 + Double(i) * 60),
+                      reps: target - (rng.chance(0.15) ? 1 : 0), weightKg: rng.chance(0.15) ? kg - 2.5 : kg)
+        }
+    }
+    if rng.chance(0.5) { sessions.reverse() }   // order must come from dates
+    let repsFirst = rng.chance(0.5), pounds = rng.chance(0.5)
+    let n = ProgressMath.nextSet(sessions: sessions, repsFirst: repsFirst, pounds: pounds)
+    nextSetCases.append([
+        "sessions": sessions.map { $0.map { ["date": $0.date.timeIntervalSince1970 * 1000, "reps": $0.reps, "weightKg": $0.weightKg] } },
+        "repsFirst": repsFirst, "pounds": pounds,
+        "expected": n.map { ["kind": $0.kind.rawValue, "reps": $0.reps, "weightKg": round6($0.weightKg), "reason": $0.reason] as [String: Any] } ?? NSNull(),
+    ])
+}
+
+let out: [String: Any] = ["feel": feel, "engine": engineCases, "sleep": sleepCases, "progress": progressCases, "stages": stageCases, "nextSet": nextSetCases]
 let data = try JSONSerialization.data(withJSONObject: out, options: [.sortedKeys])
 FileHandle.standardOutput.write(data)

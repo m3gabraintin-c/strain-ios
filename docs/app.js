@@ -715,6 +715,15 @@ function renderLog() {
         h("label", { class: "field" }, "Note", h("input", { id: "note", type: "text", maxlength: 200, placeholder: "optional" })),
         h("label", { class: "field" }, "Rest timer", h("select", { onchange: e => { prefs.restSeconds = +e.target.value; save(); } },
           [0, 30, 60, 90, 120, 180].map(v => h("option", { value: v, selected: v === prefs.restSeconds }, v ? restText(v) : "Off")))),
+        (() => {   // from sessions before today; fills the fields only, Add set still needs a tap
+          const past = db.sessions.filter(s => sessionDay(s) !== today())
+            .map(s => s.sets.filter(x => x.exerciseID === ex.id).map(x => ({ date: refToMs(x.createdAt), reps: x.reps, weightKg: x.weightKg })));
+          const n = E.nextSet(past, ex.kind === "bodyweight", unit() === "lb");
+          return n && h("button", { class: "btn", type: "button", style: "display:block;width:100%;text-align:left",
+                                    "aria-label": `Suggested next set: ${describeRecord(ex, n)}. ${n.reason} Fills in reps and weight.`,
+                                    onclick: () => { logReps = n.reps; logWeight = n.weightKg; refresh(); } },
+            h("strong", null, `${n.kind === "repeatSet" ? "＝" : "↑"} Suggested: ${describeRecord(ex, n)}`), h("br"), h("small", null, n.reason));
+        })(),
         last && caption(`Pre-filled from your last ${ex.name}: ${last.reps} reps, ${weightText(last)}, ${shortDate(refToMs(last.createdAt))}.`),
         h("div", { class: "row" },
           last && h("button", { class: "btn", type: "button", style: "flex:1", onclick: () => add(last.reps, last.weightKg, last.note) },
