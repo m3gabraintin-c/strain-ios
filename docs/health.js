@@ -240,22 +240,68 @@ function workoutHeartRates(workouts, times, values) {
 
 // ---------- CSV of daily numbers (an alternative to the full export) ----------
 
-/** Parses "date,sleep_hours,resting_hr,hrv_ms,active_kcal" rows into { day: fields }. Throws on a bad file. */
-export function parseHealthCSV(text) {
-  const COLS = { sleep_hours: ["sleepHours", 0, 24], resting_hr: ["restingHR", 20, 220], hrv_ms: ["hrvMs", 1, 400], active_kcal: ["activeEnergyKcal", 0, 10000] };
-  const lines = text.replace(/^\uFEFF/, "").split(/\r?\n/).map(l => l.trim()).filter(Boolean);
-  const head = (lines.shift() ?? "").toLowerCase().split(/[,;\t]/).map(x => x.trim());
-  if (!head.includes("date") || !head.some(c => COLS[c])) throw new Error("the first line must name the columns, e.g. date,sleep_hours,resting_hr,hrv_ms,active_kcal.");
-  const out = {};
-  lines.forEach((line, i) => {
-    const cells = line.split(/[,;\t]/).map(x => x.trim()), day = cells[head.indexOf("date")];
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(day ?? "")) throw new Error(`line ${i + 2}: the date must look like 2026-12-09.`);
+const CSV_COLS = { sleep_hours: ["sleepHours", 0, 24], resting_hr: ["restingHR", 20, 220], hrv_ms: ["hrvMs", 1, 400], active_kcal: ["activeEnergyKcal", 0, 10000] };
+const CSV_HEADER = Object.keys(CSV_COLS).join(",");
+
+/**
+ * Checks a CSV of daily numbers ("date,sleep_hours,resting_hr,hrv_ms,active_kcal").
+ * Returns { days: { day: fields }, errors, warnings } with problems in plain words; errors stop an import, warnings don't.
+ */
+export function checkHealthCSV(text, today = dayKey()) {
+  const errors = [], warnings = [], days = {}, seen = {};
+  const lines = text.replace(/^\uFEFF/, "").split(/\r?\n/).map((l, i) => [i + 1, l.trim()]).filter(([, l]) => l);
+  if (!lines.length) return { days, errors: ["The file is empty."], warnings };
+  const [headNo, headLine] = lines.shift();
+  const sep = headLine.includes(";") ? ";" : headLine.includes("\t") ? "\t" : ",";
+  const head = headLine.toLowerCase().split(sep).map(x => x.trim().replace(/^"|"$/g, ""));
+  if (!head.includes("date")) errors.push(`The first line (line ${headNo}) has no "date" column. It must name the columns, e.g. date,${CSV_HEADER}.`);
+  else if (!head.some(c => CSV_COLS[c])) errors.push(`The first line names no column Strain reads. Use any of: ${CSV_HEADER}.`);
+  for (const c of new Set(head.filter((c, i) => head.indexOf(c) !== i))) errors.push(`The first line names "${c}" twice.`);
+  for (const c of head) if (c !== "date" && !CSV_COLS[c]) {
+    const guess = Object.keys(CSV_COLS).find(k => c && k.startsWith(c.split(/[_ ]/)[0]));
+    warnings.push(`Column "${c}" isn't one Strain reads, so it's ignored.${guess ? ` Did you mean ${guess}?` : ""}`);
+  }
+  if (errors.length) return { days, errors, warnings };
+  if (!lines.length) errors.push("There are no days below the first line.");
+  for (const [n, line] of lines) {
+    const cells = line.split(sep).map(x => x.trim().replace(/^"|"$/g, "")), day = cells[head.indexOf("date")];
+    if (cells.length > head.length) {
+      errors.push(`Line ${n} has ${cells.length} values but the first line names ${head.length} columns.${sep === "," ? " A decimal comma (7,4 instead of 7.4) splits a number in two: use a dot." : ""}`);
+      continue;
+    }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day ?? "")) { errors.push(`Line ${n}: the date "${day ?? ""}" must look like 2026-12-09 (year-month-day).`); continue; }
+    if (shiftKey(day, 0) !== day) { errors.push(`Line ${n}: ${day} isn't a real date.`); continue; }
+    if (day > today) { errors.push(`Line ${n}: ${day} is in the future. Check the date format is year-month-day.`); continue; }
+    let any = false;
     head.forEach((c, j) => {
-      if (!COLS[c] || cells[j] == null || cells[j] === "") return;
-      const [f, min, max] = COLS[c], v = Number(cells[j]);
-      if (!isFinite(v) || v < min || v > max) throw new Error(`line ${i + 2}: ${c} must be between ${min} and ${max}.`);
-      (out[day] ??= {})[f] = v;
+      if (!CSV_COLS[c] || cells[j] == null || cells[j] === "") return;
+      const [f, min, max] = CSV_COLS[c], v = Number(sep === "," ? cells[j] : cells[j].replace(",", "."));
+      if (!isFinite(v)) return errors.push(`Line ${n}: ${c} "${cells[j]}" isn't a number.`);
+      if (v < min || v > max) {
+        const hint = c === "sleep_hours" && v <= 1440 ? " It looks like minutes: divide by 60."
+          : v === 0 ? " A 0 usually means there was no reading that day: leave the cell empty instead." : "";
+        return errors.push(`Line ${n}: ${c} is ${v}, but it must be between ${min} and ${max}.${hint}`);
+      }
+      const key = `${day} ${c}`;
+      if (seen[key] && seen[key][1] !== v) errors.push(`Line ${n}: ${day} already has a different ${c} on line ${seen[key][0]}.`);
+      seen[key] = [n, v]; any = true;
+      (days[day] ??= {})[f] = v;
     });
-  });
-  return out;
+    if (!any && !errors.some(e => e.startsWith(`Line ${n}:`))) warnings.push(`Line ${n}: ${day} has no numbers.`);
+    if (days[day]?.sleepHours > 0 && days[day].sleepHours < 1) warnings.push(`Line ${n}: sleep_hours is ${days[day].sleepHours}, under an hour. If that's wrong, the Shortcut may be dividing minutes, not seconds, by 3600.`);
+  }
+  const sorted = Object.keys(days).sort(), missing = [];
+  for (let i = 1; i < sorted.length; i++) for (let d = shiftKey(sorted[i - 1], 1); d < sorted[i]; d = shiftKey(d, 1)) missing.push(d);
+  if (missing.length) warnings.push(missing.length <= 5 ? `No numbers for ${missing.join(", ")}.`
+    : `No numbers for ${missing.length} days between ${sorted[0]} and ${sorted[sorted.length - 1]}, starting ${missing[0]}.`);
+  const newest = sorted[sorted.length - 1];
+  if (newest && newest < shiftKey(today, -1)) warnings.push(`The newest day is ${newest}, which is more than a day ago. Run the Shortcut again for newer numbers.`);
+  return { days, errors, warnings };
+}
+
+/** Parses a CSV of daily numbers into { day: fields }. Throws the first problem checkHealthCSV finds. */
+export function parseHealthCSV(text, today) {
+  const { days, errors } = checkHealthCSV(text, today);
+  if (errors.length) throw new Error(errors[0]);
+  return days;
 }

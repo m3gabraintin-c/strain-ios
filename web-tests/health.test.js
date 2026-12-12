@@ -102,6 +102,47 @@ test("CSV of daily numbers", async () => {
   assert.deepEqual(parseHealthCSV("﻿Date;HRV_ms;sleep_hours\r\n2026-12-09;61;7.4\n2026-12-10;;6\n"),
     { "2026-12-09": { hrvMs: 61, sleepHours: 7.4 }, "2026-12-10": { sleepHours: 6 } });
   assert.throws(() => parseHealthCSV("day,sleep\n2026-12-09,7"), /first line/);
-  assert.throws(() => parseHealthCSV("date,sleep_hours\n9/12/2026,7"), /line 2/);
+  assert.throws(() => parseHealthCSV("date,sleep_hours\n9/12/2026,7"), /line 2/i);
   assert.throws(() => parseHealthCSV("date,resting_hr\n2026-12-09,900"), /between/);
+});
+
+test("Check my CSV: a good Shortcut file passes", async () => {
+  const { checkHealthCSV } = await import("../docs/health.js");
+  const good = "date,sleep_hours,resting_hr,hrv_ms,active_kcal\n2026-12-12,7.45,52,61,120\n2026-12-11,6.9,54,58,540\n2026-12-10,8,,55,610\n";
+  const r = checkHealthCSV(good, "2026-12-12");
+  assert.deepEqual(r.errors, []);
+  assert.deepEqual(r.warnings, []);
+  assert.equal(Object.keys(r.days).length, 3);
+  assert.deepEqual(r.days["2026-12-10"], { sleepHours: 8, hrvMs: 55, activeEnergyKcal: 610 });
+  // Semicolons with decimal commas, as a phone set to a decimal-comma region writes them.
+  assert.deepEqual(checkHealthCSV("date;sleep_hours\n2026-12-12;7,4", "2026-12-12").days, { "2026-12-12": { sleepHours: 7.4 } });
+});
+
+test("Check my CSV: each bad case is caught in plain words", async () => {
+  const { checkHealthCSV } = await import("../docs/health.js");
+  const H = "date,sleep_hours,resting_hr,hrv_ms,active_kcal\n";
+  const errs = t => checkHealthCSV(t, "2026-12-12").errors.join(" | ");
+  const warns = t => checkHealthCSV(t, "2026-12-12").warnings.join(" | ");
+  assert.match(errs(""), /empty/);
+  assert.match(errs("day,sleep\n2026-12-09,7"), /no "date" column/);
+  assert.match(errs("date,steps\n2026-12-09,7000"), /no column Strain reads/);
+  assert.match(warns("date,sleep,resting_hr\n2026-12-12,7,50"), /"sleep" isn't one Strain reads.*sleep_hours/);
+  assert.match(errs("date,hrv_ms,hrv_ms\n2026-12-12,1,2"), /"hrv_ms" twice/);
+  assert.match(errs(H), /no days/);
+  assert.match(errs(H + "2026-12-12,7,4,52,61,540"), /Line 2 has 6 values.*decimal comma/);
+  assert.match(errs(H + "12/09/2026,7,52,61,540"), /Line 2: the date "12\/09\/2026" must look like 2026-12-09/);
+  assert.match(errs(H + "Dec 9 2026,7,52,61,540"), /must look like/);
+  assert.match(errs(H + "2026-02-30,7,52,61,540"), /isn't a real date/);
+  assert.match(errs(H + "2026-12-25,7,52,61,540"), /in the future/);
+  assert.match(errs(H + "2026-12-12,abc,52,61,540"), /sleep_hours "abc" isn't a number/);
+  assert.match(errs(H + "2026-12-12,450,52,61,540"), /between 0 and 24.*minutes/);
+  assert.match(errs(H + "2026-12-12,7,0,61,540"), /resting_hr is 0.*no reading/);
+  assert.match(errs(H + "2026-12-12,7,52,61,540\n2026-12-12,7,55,61,540"), /Line 3: 2026-12-12 already has a different resting_hr on line 2/);
+  assert.match(warns(H + "2026-12-12,,,,"), /Line 2: 2026-12-12 has no numbers/);
+  assert.match(warns(H + "2026-12-12,0.12,52,61,540"), /under an hour/);
+  assert.match(warns(H + "2026-12-12,7,52,61,540\n2026-12-09,7,52,61,540"), /No numbers for 2026-12-10, 2026-12-11\./);
+  assert.match(warns(H + "2026-12-12,7,,,\n2026-11-01,7,,,"), /No numbers for 40 days between 2026-11-01 and 2026-12-12/);
+  assert.match(warns(H + "2026-12-05,7,52,61,540"), /newest day is 2026-12-05/);
+  // Several problems are all listed, not only the first.
+  assert.equal(checkHealthCSV(H + "x,7,52,61,540\n2026-12-12,99,52,61,540", "2026-12-12").errors.length, 2);
 });

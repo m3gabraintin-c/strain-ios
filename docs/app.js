@@ -1,7 +1,7 @@
 // Strain web: the iPhone app's six screens in a browser. The maths is engine.js (a tested port of
 // StrainCore); the log is stored in the app's own backup format so a web export restores in the app.
 import * as E from "./engine.js";
-import { importHealthExport, parseHealthCSV, HISTORY_DAYS } from "./health.js";
+import { importHealthExport, parseHealthCSV, checkHealthCSV, HISTORY_DAYS } from "./health.js";
 
 const REF = 978307200;                       // Swift's reference date (2001-01-01) in Unix seconds
 const nowRef = () => Date.now() / 1000 - REF;
@@ -1386,27 +1386,76 @@ function importSheet() {
       h("pre", null, "date,sleep_hours,resting_hr,hrv_ms,active_kcal\n2026-12-09,7.4,52,61,540"),
       caption("Numbers from the file count like typed check-in numbers and replace imported ones for those days."),
       h("details", null, h("summary", null, "Make the CSV with an iPhone Shortcut (untested)"),
-        h("ol", { class: "steps" },
-          h("li", null, "In the Shortcuts app, make a new shortcut."),
-          h("li", null, "Add ", h("b", null, "Find Health Samples"), " for Sleep, Resting Heart Rate, Heart Rate Variability and Active Energy, each limited to the last 7 days."),
-          h("li", null, "Add ", h("b", null, "Text"), " that builds the header line above and one line per day from those results."),
-          h("li", null, "Add ", h("b", null, "Save File"), " to save it as ", h("b", null, "strain.csv"), " in Files."),
-          h("li", null, "Here, tap ", h("b", null, "Choose CSV file"), " and pick it.")),
-        caption("This recipe hasn't been tested end to end. Shortcuts' Health actions vary between iOS versions, so you may need to adjust it.")),
-      h("button", { class: "btn wide", type: "button", onclick: () => $("csv-file").click() }, "Choose CSV file")),
+        shortcutSteps(),
+        caption("This recipe hasn't been tested end to end. Shortcuts' Health actions vary between iOS versions, so you may need to adjust it. Check my CSV says what to fix.")),
+      h("textarea", { id: "csv-paste", rows: 4, "aria-label": "Paste the CSV here", placeholder: "Paste the CSV here, or leave this empty to pick a file", spellcheck: "false",
+        oninput: e => { csvCheck = { text: e.target.value }; } }, csvCheck?.text ?? ""),
+      h("div", { class: "row" },
+        h("button", { class: "btn primary", type: "button", onclick: () => {
+          const text = $("csv-paste").value;
+          if (text.trim()) { csvCheck = { text, ...checkHealthCSV(text) }; drawSheet(); }
+          else { csvCheckOnly = true; $("csv-file").click(); }
+        } }, "Check my CSV"),
+        h("button", { class: "btn", type: "button", onclick: () => { csvCheckOnly = false; $("csv-file").click(); } }, "Choose CSV file")),
+      csvCheck?.errors && csvReport(csvCheck)),
   ];
+}
+
+let csvCheck = null, csvCheckOnly = false;   // the last checked CSV, kept while the import sheet re-renders
+
+function csvReport({ days, errors, warnings }) {
+  const keys = Object.keys(days).sort(), n = keys.length;
+  return h("div", { class: "stack", role: "status" },
+    errors.length ? h("p", null, h("b", null, `✗ ${plural(errors.length, "problem")} to fix before importing:`))
+      : h("p", null, h("b", null, `✓ Looks good: ${plural(n, "day")}${n ? `, ${keys[0]} to ${keys[n - 1]}` : ""}.`)),
+    errors.length > 0 && h("ul", { class: "problems" }, errors.map(e => h("li", null, e))),
+    warnings.length > 0 && [caption(errors.length ? "Also worth a look:" : "Worth a look (these don't stop the import):"),
+      h("ul", { class: "problems" }, warnings.map(w => h("li", null, w)))],
+    !errors.length && n > 0 && h("button", { class: "btn primary wide", type: "button", onclick: () => { csvCheck = null; importCSVDays(days); } }, `Import ${plural(n, "day")}`));
+}
+
+function shortcutSteps() {
+  const b = t => h("b", null, t), c = t => h("code", null, t);
+  const find = (type, filter, stat, name, extra = []) => h("li", null, "Add ", b("Find Health Samples"), ". Set ", b("Type"), " to ", b(type), ", then tap ", b("Add Filter"), " for ", filter, ".", ...extra,
+    " Below it add ", b("Calculate Statistics"), " (", b(stat), " of Health Samples), then ", b("Round Number"), " to ", b("Ones"),
+    ", then ", b("Set Variable"), " named ", c(name), ".");
+  return [h("ol", { class: "steps" },
+    h("li", null, "Open the ", b("Shortcuts"), " app, tap ", b("+"), ", and name the new shortcut ", c("Strain CSV"), "."),
+    h("li", null, "Add ", b("Text"), " and type ", c("date,sleep_hours,resting_hr,hrv_ms,active_kcal"), ". Below it add ", b("Add to Variable"), " with a new variable named ", c("Rows"), "."),
+    h("li", null, "Add ", b("Repeat"), " and set it to ", b("7"), " times. Steps 4 to 12 go inside the Repeat, before ", b("End Repeat"), "."),
+    h("li", null, "Add ", b("Calculate"), ": ", b("Repeat Index"), " − ", b("1"), ". Then ", b("Adjust Date"), ": ", b("Subtract"), " ", b("Calculation Result"), " ", b("days"), " from ", b("Current Date"), "."),
+    h("li", null, "Add ", b("Adjust Date"), " set to ", b("Get Start of Day"), " of ", b("Adjusted Date"), ", then ", b("Set Variable"), " ", c("Day"), "."),
+    h("li", null, "Add three more ", b("Adjust Date"), " actions on ", c("Day"), ", each followed by ", b("Set Variable"), ": ", b("Add 1 day"), " → ", c("Next"), "; ",
+      b("Subtract 6 hours"), " → ", c("Evening"), "; ", b("Add 18 hours"), " → ", c("Wake"), "."),
+    find("Resting Heart Rate", [b("Start Date"), " ", b("is between"), " ", c("Day"), " and ", c("Next")], "Average", "RHR"),
+    find("Heart Rate Variability", [b("Start Date"), " ", b("is between"), " ", c("Day"), " and ", c("Next")], "Average", "HRV"),
+    find("Active Energy", [b("Start Date"), " ", b("is between"), " ", c("Day"), " and ", c("Next")], "Sum", "Energy",
+      [" Add a second filter ", b("Source"), " ", b("is"), " your Apple Watch (or your iPhone if you have no Watch), so two devices aren't counted twice."]),
+    h("li", null, "Add ", b("Find Health Samples"), " with ", b("Type"), " ", b("Sleep Analysis"), " and these filters (", b("All"), " of them): ", b("End Date"), " ", b("is between"), " ", c("Evening"), " and ", c("Wake"), "; ",
+      b("Value is not In Bed"), "; ", b("Value is not Awake"), "; ", b("Source is"), " your Apple Watch. Below it add ", b("Get Details of Health Samples"), " → ", b("Duration"), ", ",
+      b("Calculate Statistics"), " (", b("Sum"), "), ", b("Calculate"), " ÷ ", b("3600"), ", ", b("Round Number"), " to ", b("Hundredths"), ", then ", b("Set Variable"), " ", c("Sleep"), "."),
+    h("li", null, "Add ", b("Format Date"), " on ", c("Day"), ": ", b("Date Format"), " ", b("Custom"), ", format ", c("yyyy-MM-dd"), ", ", b("Time Format"), " ", b("None"), "."),
+    h("li", null, "Add ", b("Text"), " and fill it from the variable bar: ", c("Formatted Date,Sleep,RHR,HRV,Energy"), " (commas typed between them). Below it add ", b("Add to Variable"), " ", c("Rows"), "."),
+    h("li", null, "After ", b("End Repeat"), ", add ", b("Combine Text"), " on ", c("Rows"), " with ", b("New Lines"), ", then ", b("Set Name"), " to ", c("strain.csv"), ", then ", b("Save File"), " (leave ", b("Ask Where to Save"), " on). Or use ", b("Copy to Clipboard"), " instead and paste below."),
+    h("li", null, "Tap ▶ to run it. The first time, allow it to read each Health type it asks about. Save the file in ", b("Files"), "."),
+    h("li", null, "Here, tap ", b("Check my CSV"), " (paste first, or pick ", b("strain.csv"), "), fix anything it lists, then tap ", b("Import"), ".")),
+    caption("If your iPhone writes decimal commas (7,4), type semicolons instead of commas in steps 2 and 12.")];
+}
+
+function importCSVDays(days) {
+  for (const [d, v] of Object.entries(days)) health.manual[d] = { ...health.manual[d], ...v };
+  if ($("sheet").open) $("sheet").close();
+  changed(); toast(`Imported ${plural(Object.keys(days).length, "day")} from the CSV.`, 4000);
 }
 
 $("csv-file").onchange = async e => {
   const file = e.target.files[0];
   e.target.value = "";
   if (!file) return;
-  try {
-    const days = parseHealthCSV(await file.text());
-    for (const [d, v] of Object.entries(days)) health.manual[d] = { ...health.manual[d], ...v };
-    if ($("sheet").open) $("sheet").close();
-    changed(); toast(`Imported ${plural(Object.keys(days).length, "day")} from the CSV.`, 4000);
-  } catch (err) { toast(`CSV import failed: ${err.message}`, 6000); }
+  const text = await file.text();
+  if (csvCheckOnly) { csvCheckOnly = false; csvCheck = { text, ...checkHealthCSV(text) }; drawSheet(); return; }
+  try { importCSVDays(parseHealthCSV(text)); }
+  catch (err) { toast(`CSV import failed: ${err.message}`, 6000); }
 };
 
 $("health-file").onchange = async e => {
