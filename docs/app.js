@@ -63,7 +63,13 @@ const sessionDay = s => E.dayKey(new Date(refToMs(s.date)));
 const todaySession = () => db.sessions.find(s => sessionDay(s) === today());
 const setsOf = exId => db.sessions.flatMap(s => s.sets).filter(x => x.exerciseID === exId);
 const lastSetOf = exId => setsOf(exId).sort((a, b) => b.createdAt - a.createdAt)[0];
-const records = exId => setsOf(exId).map(x => ({ date: refToMs(x.createdAt), reps: x.reps, weightKg: x.weightKg }));
+const records = exId => db.sessions.flatMap(s => s.sets.filter(x => x.exerciseID === exId)
+  .map(x => ({ date: refToMs(x.createdAt), reps: x.reps, weightKg: x.weightKg, session: s.id })));
+const RECORD_LABEL = { weight: "heaviest weight", reps: "most reps", repsAtWeight: "most reps at this weight",
+                       sessionVolume: "best session", oneRepMax: "estimated one-rep max" };
+const recordLabels = kinds => new Intl.ListFormat(undefined, { type: "conjunction" }).format(kinds.map(k => RECORD_LABEL[k]));
+/** Records a set beats against the exercise's earlier sets (Exercise.newRecords). */
+const newRecordsOf = (ex, rec) => E.newRecords(rec, records(ex.id).filter(r => r.date < rec.date), ex.kind === "bodyweight");
 const sessionLoad = s => (s.durationMinutes != null && s.effort != null ? s.durationMinutes * s.effort : null);
 const sleepTarget = () => db.sleepTargetHours ?? 8.5;
 const isSick = () => prefs.sickDay === today();
@@ -678,12 +684,11 @@ function renderLog() {
   const add = (reps, weightKg, note) => {
     let s = todaySession();
     if (!s) { s = { id: uuid(), date: nowRef(), durationMinutes: null, effort: null, sets: [] }; db.sessions.push(s); }
-    // A personal best beats every earlier set of this exercise; the very first set doesn't count as one.
-    const repsFirst = ex.kind === "bodyweight", top = E.best(records(ex.id), repsFirst), rec = { reps, weightKg };
-    const isBest = top && E.isBetter(rec, top, repsFirst);
+    // Only beating an existing record counts; the very first set isn't one.
+    const rec = { date: refToMs(nowRef()), reps, weightKg, session: s.id }, beaten = newRecordsOf(ex, rec);
     s.sets.push({ id: uuid(), exerciseID: ex.id, reps, weightKg, note, createdAt: nowRef() });
     if (prefs.restSeconds > 0) startRest(Date.now() + prefs.restSeconds * 1000);
-    if (isBest) { bestNotice = `🏆 New personal best: ${describeRecord(ex, rec)}`; setTimeout(() => { bestNotice = null; if (shownTab === "log") refresh(); }, 5000); }
+    if (beaten.length) { bestNotice = `🏆 New record, ${recordLabels(beaten)}: ${describeRecord(ex, rec)}`; setTimeout(() => { bestNotice = null; if (shownTab === "log") refresh(); }, 5000); }
     changed(); toast(`Added: ${ex.name}, ${reps} reps.`);
     restTick();
   };
@@ -746,11 +751,14 @@ function sessionDetails(session) {
         h("option", { value: "" }, "Not set"), Array.from({ length: 10 }, (_, i) => h("option", { value: String(i + 1), selected: session.effort === i + 1 }, String(i + 1)))))),
     sessionLoad(session) == null ? caption("Enter duration and effort so this session counts toward strength load.")
                                  : caption(`Strength load ${num(sessionLoad(session), 0)} (minutes × effort).`),
-    h("div", { class: "list" }, [...session.sets].sort((a, b) => a.createdAt - b.createdAt).map(set =>
-      h("button", { class: "item", type: "button", onclick: () => openSheet(exById(set.exerciseID)?.name ?? "Set", () => setEditor(id, set.id)),
-                    "aria-label": `${exById(set.exerciseID)?.name ?? "Unknown"}, ${set.reps} reps, ${weightText(set)}${set.note ? `, ${set.note}` : ""}. Edit` },
-        h("span", { class: "grow" }, h("span", null, `${exById(set.exerciseID)?.name ?? "Unknown"} · ${set.reps} reps`),
-          h("small", null, [weightText(set), set.note].filter(Boolean).join(" · "))), h("span", { class: "chev", "aria-hidden": "true" }, "›")))),
+    h("div", { class: "list" }, [...session.sets].sort((a, b) => a.createdAt - b.createdAt).map(set => {
+      const ex = exById(set.exerciseID);
+      const beaten = ex ? newRecordsOf(ex, { date: refToMs(set.createdAt), reps: set.reps, weightKg: set.weightKg, session: id }) : [];
+      return h("button", { class: "item", type: "button", onclick: () => openSheet(ex?.name ?? "Set", () => setEditor(id, set.id)),
+                    "aria-label": `${ex?.name ?? "Unknown"}, ${set.reps} reps, ${weightText(set)}${set.note ? `, ${set.note}` : ""}${beaten.length ? `. Personal record: ${recordLabels(beaten)}` : ""}. Edit` },
+        h("span", { class: "grow" }, h("span", null, `${ex?.name ?? "Unknown"} · ${set.reps} reps`, beaten.length > 0 && h("span", { class: "pr-badge", "aria-hidden": "true" }, "PR")),
+          h("small", null, [weightText(set), set.note].filter(Boolean).join(" · "))), h("span", { class: "chev", "aria-hidden": "true" }, "›"));
+    })),
   ];
 }
 function deleteSet(session, set) {
@@ -892,12 +900,27 @@ function exerciseDetail(id) {
       !repsFirst && caption(`Volume = reps × ${unit()}${ex.perArm ? " per arm" : ""}.`),
       chartTable(w.keys.slice().reverse().map(k => [`Week of ${E.keyToDate(k).toLocaleDateString(undefined, { day: "numeric", month: "short" })}`,
                                                   repsFirst ? `${w.values[k]} reps` : `${num(toUnit(w.values[k]), 0)} ${unit()} volume`]), ["Week", repsFirst ? "Reps" : "Volume"])),
+    recordsCard(ex, recs),
     !repsFirst && oneRepMaxCard(ex, recs, w.keys),
-    card(header("Personal bests", { color: "energy", glyph: "🏆" }), h("div", { class: "list" }, pbs.map((pb, i) =>
+    card(header("Best set history", { color: "energy", glyph: "🏆" }), h("div", { class: "list" }, pbs.map((pb, i) =>
       h("div", { class: "item", style: "cursor:default" },
         h("span", { "aria-hidden": "true", style: i ? "filter:grayscale(1);opacity:.6" : "" }, "🏆"),
         h("span", { class: "grow", style: i ? "" : "font-weight:700" }, h("span", { class: "sr" }, i === 0 ? "" : ""), describeRecord(ex, pb)), caption(shortDate(pb.date)))))),
   ];
+}
+
+/** Every record kind (ProgressScreen.recordsCard). Bodyweight exercises use reps only. */
+function recordsCard(ex, recs) {
+  const bw = ex.kind === "bodyweight", r = E.records(recs, bw), per = ex.perArm ? " per arm" : "";
+  const row = (title, value, date) => h("div", { class: "item", style: "cursor:default" },
+    h("span", { class: "grow" }, title), h("span", { style: "text-align:right" }, h("b", null, value), h("small", { style: "display:block" }, shortDate(date))));
+  return card(header("Records", { color: "energy", glyph: "🏅" }), h("div", { class: "list" },
+    r.top && row(bw ? "Most reps" : "Heaviest", bw ? `${r.top.reps} reps` : describeRecord(ex, r.top), r.top.date),
+    r.bestSession && row("Best session", bw ? `${r.bestSession.total} reps` : `${num(toUnit(r.bestSession.total), 0)} ${unit()}${per} volume`, r.bestSession.date),
+    r.oneRepMax && row("Estimated 1RM", kgText(r.oneRepMax.kg) + per, r.oneRepMax.set.date)),
+    r.oneRepMax && caption(`An estimate (Epley) from ${describeRecord(ex, r.oneRepMax.set)}, not a lift you've done.`),
+    r.repsAtWeight.length > 0 && [h("b", null, "Most reps at each weight"),
+      h("div", { class: "list" }, r.repsAtWeight.map(x => row(kgText(x.weightKg) + per, `${x.reps} reps`, x.date)))]);
 }
 
 /** Weekly best estimated one-rep max (ProgressScreen.oneRepMax). */

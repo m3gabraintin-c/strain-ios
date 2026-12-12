@@ -180,6 +180,49 @@ export function personalBests(sets, repsFirst) {
     if (!out.length || isBetter(s, out[out.length - 1], repsFirst)) out.push(s);
   return out;
 }
+// Personal records (ProgressMath.records/newRecords). Sets may carry `session`; same key = same session.
+// Bodyweight exercises use reps only: top = most reps, no weight, reps-at-weight or one-rep max.
+const volume = (s, bodyweight) => (bodyweight ? s.reps : s.reps * s.weightKg);
+const sessionKey = s => s.session ?? null;
+export function records(sets, bodyweight) {
+  const r = { top: null, repsAtWeight: [], bestSession: null, oneRepMax: null }, atWeight = new Map(), sessions = new Map();
+  for (const s of [...sets].sort((a, b) => a.date - b.date)) {
+    if (bodyweight) { if (!r.top || s.reps > r.top.reps) r.top = s; }
+    else {
+      if (!r.top || isBetter(s, r.top, false)) r.top = s;
+      if (!atWeight.has(s.weightKg) || s.reps > atWeight.get(s.weightKg).reps) atWeight.set(s.weightKg, s);
+      const e = estimatedOneRepMax(s.weightKg, s.reps);
+      if (e != null && (!r.oneRepMax || e > r.oneRepMax.kg)) r.oneRepMax = { set: s, kg: e };
+    }
+    const k = sessionKey(s);
+    if (!sessions.has(k)) sessions.set(k, { session: k, date: s.date, total: 0 });
+    sessions.get(k).total += volume(s, bodyweight);
+  }
+  r.repsAtWeight = [...atWeight.values()].sort((a, b) => b.weightKg - a.weightKg);
+  for (const b of sessions.values())   // ties go to the earlier session
+    if (!r.bestSession || b.total > r.bestSession.total || (b.total === r.bestSession.total && b.date < r.bestSession.date)) r.bestSession = b;
+  return r;
+}
+/** Records `set` beats, given every earlier set of the exercise. Firsts (first set, first at a weight, first session) don't count. */
+export function newRecords(set, earlier, bodyweight) {
+  const old = records(earlier, bodyweight), out = [];
+  if (!old.top) return out;
+  if (bodyweight) { if (set.reps > old.top.reps) out.push("reps"); }
+  else {
+    if (set.weightKg > old.top.weightKg) out.push("weight");
+    const prev = old.repsAtWeight.find(x => x.weightKg === set.weightKg);
+    if (prev && set.reps > prev.reps) out.push("repsAtWeight");
+    const e = estimatedOneRepMax(set.weightKg, set.reps);
+    if (e != null && old.oneRepMax && e > old.oneRepMax.kg) out.push("oneRepMax");
+  }
+  const totals = new Map();
+  for (const s of earlier) totals.set(sessionKey(s), (totals.get(sessionKey(s)) ?? 0) + volume(s, bodyweight));
+  const before = totals.get(sessionKey(set)) ?? 0;
+  totals.delete(sessionKey(set));
+  // Only the set that takes the session past the old best gets the badge.
+  if (totals.size) { const b = Math.max(...totals.values()); if (before <= b && before + volume(set, bodyweight) > b) out.push("sessionVolume"); }
+  return out;
+}
 /** Start of the week containing `date`, as a day key. `firstDay`: 1 = Monday ... 7 = Sunday. */
 export function weekStart(date, firstDay) {
   const d = new Date(date.getFullYear(), date.getMonth(), date.getDate());

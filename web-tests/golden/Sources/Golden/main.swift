@@ -166,6 +166,28 @@ for _ in 0..<60 {
     ])
 }
 
-let out: [String: Any] = ["feel": feel, "engine": engineCases, "sleep": sleepCases, "progress": progressCases, "stages": stageCases]
+// Personal records. Appended last so the earlier cases keep their random numbers.
+var recordCases: [[String: Any]] = []
+for _ in 0..<60 {
+    let sets = (0..<rng.int(1, 25)).map { _ in
+        SetRecord(date: origin.addingTimeInterval(rng.range(0, 30 * 86400)), reps: rng.int(1, 8) * 2,
+                  weightKg: Double(rng.int(0, 6)) * 2.5, session: "s\(rng.int(0, 5))")
+    }.sorted { $0.date < $1.date }
+    let bodyweight = rng.chance(0.5)
+    func json(_ s: SetRecord) -> [String: Any] {
+        ["date": s.date.timeIntervalSince1970 * 1000, "reps": s.reps, "weightKg": s.weightKg, "session": s.session ?? NSNull()]
+    }
+    let r = ProgressMath.records(sets, bodyweight: bodyweight)
+    recordCases.append([
+        "sets": sets.map(json), "bodyweight": bodyweight,
+        "top": r.top.map(json) ?? NSNull(), "repsAtWeight": r.repsAtWeight.map(json),
+        "bestSession": r.bestSession.map { ["session": $0.session ?? NSNull(), "date": $0.date.timeIntervalSince1970 * 1000, "total": $0.total] as [String: Any] } ?? NSNull(),
+        "oneRepMax": r.oneRepMax.map { ["set": json($0.set), "kg": round6($0.kg)] as [String: Any] } ?? NSNull(),
+        "newRecords": sets.indices.map { i in ProgressMath.newRecords(sets[i], earlier: Array(sets[..<i]), bodyweight: bodyweight).map(\.rawValue) },
+    ])
+}
+
+let out: [String: Any] = ["feel": feel, "engine": engineCases, "sleep": sleepCases, "progress": progressCases, "stages": stageCases,
+                          "records": recordCases]
 let data = try JSONSerialization.data(withJSONObject: out, options: [.sortedKeys])
 FileHandle.standardOutput.write(data)

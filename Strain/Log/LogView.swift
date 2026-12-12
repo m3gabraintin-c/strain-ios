@@ -218,12 +218,11 @@ struct LogView: View {
             context.insert(s)
             return s
         }()
-        // A personal best beats every earlier set of this exercise; the very first set doesn't count as one.
-        let repsFirst = exercise.kind == .bodyweight
-        let new = SetRecord(date: .now, reps: reps, weightKg: weight)
-        let earlier = exercise.sets.map { SetRecord(date: $0.createdAt, reps: $0.reps, weightKg: $0.weightKg) }
-        if let best = ProgressMath.best(earlier, repsFirst: repsFirst), ProgressMath.isBetter(new, than: best, repsFirst: repsFirst) {
-            let text = "New personal best: \(exercise.describe(new))"
+        // Only beating an existing record counts; the very first set isn't one.
+        let new = SetRecord(date: .now, reps: reps, weightKg: weight, session: session.id.uuidString)
+        let beaten = exercise.newRecords(new)
+        if !beaten.isEmpty {
+            let text = "New record, \(beaten.map(\.label).formatted(.list(type: .and))): \(exercise.describe(new))"
             personalBest = text
             bestCount += 1
             AccessibilityNotification.Announcement(text).post()
@@ -298,8 +297,19 @@ struct SessionDetails: View {
 struct SetRow: View {
     let set: ExerciseSet
     var body: some View {
+        let beaten = set.exercise?.newRecords(set.record) ?? []
         VStack(alignment: .leading, spacing: 2) {
-            Text("\(set.exercise?.name ?? "Unknown") · \(set.reps) reps").font(.body)
+            HStack(spacing: 6) {
+                Text("\(set.exercise?.name ?? "Unknown") · \(set.reps) reps").font(.body)
+                if !beaten.isEmpty {
+                    Text("PR")
+                        .font(.caption2.weight(.bold))
+                        .padding(.horizontal, 6).padding(.vertical, 2)
+                        .background(Theme.energy.opacity(0.2), in: .capsule)
+                        .foregroundStyle(Theme.energy)
+                        .accessibilityLabel("Personal record: " + beaten.map(\.label).formatted(.list(type: .and)))
+                }
+            }
             Text([set.weightText, set.note].filter { !$0.isEmpty }.joined(separator: " · "))
                 .font(.footnote).foregroundStyle(.secondary)
         }

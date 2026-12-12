@@ -118,9 +118,10 @@ struct ExerciseProgressView: View {
                 Caption((repsFirst ? "" : "Volume = reps × \(unit.rawValue)\(exercise.perArm ? " per arm" : ""). ") + "Tap a week for its total.")
                 ChartTable(rows: weeks.reversed().map { ("Week of " + $0.week.formatted(.dateTime.day().month()), format($0.value)) })
             }
+            recordsCard(records)
             if !repsFirst { oneRepMax(records) }
             Card {
-                CardHeader(title: "Personal bests", symbol: "trophy.fill", color: Theme.energy)
+                CardHeader(title: "Best set history", symbol: "trophy.fill", color: Theme.energy)
                 ForEach(Array(pbs.reversed().enumerated()), id: \.offset) { index, pb in
                     HStack(spacing: 12) {
                         Image(systemName: index == 0 ? "trophy.fill" : "trophy")
@@ -136,6 +137,46 @@ struct ExerciseProgressView: View {
             }
         }
         .navigationTitle(exercise.name)
+    }
+
+    /// Every record kind for this exercise. Bodyweight exercises use reps only.
+    @ViewBuilder private func recordsCard(_ records: [SetRecord]) -> some View {
+        let bodyweight = exercise.kind == .bodyweight
+        let r = ProgressMath.records(records, bodyweight: bodyweight)
+        let unit = WeightUnit(rawValue: unitRaw) ?? .kg
+        let per = exercise.perArm ? " per arm" : ""
+        let day = { (d: Date) in d.formatted(date: .abbreviated, time: .omitted) }
+        Card {
+            CardHeader(title: "Records", symbol: "medal.fill", color: Theme.energy)
+            if let top = r.top {
+                recordRow(bodyweight ? "Most reps" : "Heaviest", bodyweight ? "\(top.reps) reps" : exercise.describe(top), day(top.date))
+            }
+            if let b = r.bestSession {
+                recordRow("Best session", bodyweight ? "\(Int(b.total)) reps" : unit.value(b.total).formatted(.number.precision(.fractionLength(0))) + " \(unit.rawValue)\(per) volume", day(b.date))
+            }
+            if let e = r.oneRepMax {
+                recordRow("Estimated 1RM", unit.text(e.kg) + per, day(e.set.date))
+                Caption("An estimate (Epley) from \(exercise.describe(e.set)), not a lift you've done.")
+            }
+            if !r.repsAtWeight.isEmpty {
+                Text("Most reps at each weight").font(.subheadline.weight(.semibold)).padding(.top, 4)
+                ForEach(Array(r.repsAtWeight.enumerated()), id: \.offset) { _, set in
+                    recordRow(unit.text(set.weightKg) + per, "\(set.reps) reps", day(set.date))
+                }
+            }
+        }
+    }
+
+    private func recordRow(_ title: String, _ value: String, _ date: String) -> some View {
+        HStack {
+            Text(title)
+            Spacer()
+            VStack(alignment: .trailing, spacing: 0) {
+                Text(value).font(.body.weight(.semibold)).monospacedDigit()
+                Caption(date)
+            }
+        }
+        .accessibilityElement(children: .combine)
     }
 
     /// Best estimated one-rep max overall and per week, so progress shows even when reps and weight both change.
@@ -171,6 +212,22 @@ struct ExerciseProgressView: View {
     }
 }
 
+extension ExerciseSet {
+    var record: SetRecord { SetRecord(date: createdAt, reps: reps, weightKg: weightKg, session: session?.id.uuidString) }
+}
+
+extension RecordKind {
+    var label: String {
+        switch self {
+        case .weight: "heaviest weight"
+        case .reps: "most reps"
+        case .repsAtWeight: "most reps at this weight"
+        case .sessionVolume: "best session"
+        case .oneRepMax: "estimated one-rep max"
+        }
+    }
+}
+
 extension Exercise {
     var symbol: String { kind == .bodyweight ? "figure.strengthtraining.functional" : "dumbbell.fill" }
 
@@ -185,7 +242,12 @@ extension Exercise {
     }
 
     var records: [SetRecord] {
-        sets.map { SetRecord(date: $0.createdAt, reps: $0.reps, weightKg: $0.weightKg) }
+        sets.map(\.record)
+    }
+
+    /// Records `set` beats, against this exercise's sets logged before it.
+    func newRecords(_ set: SetRecord) -> [RecordKind] {
+        ProgressMath.newRecords(set, earlier: records.filter { $0.date < set.date }, bodyweight: kind == .bodyweight)
     }
 
     func describe(_ r: SetRecord) -> String {

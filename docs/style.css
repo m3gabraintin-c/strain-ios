@@ -206,6 +206,8 @@ input[type=search] { font: inherit; width: 100%; padding: 11px 14px; border-radi
 .cal i.future { opacity: .35; }
 .cal i.today { outline: 1.5px solid var(--text, currentColor); outline-offset: 1px; }
 .rest-bar { gap: 8px; align-items: center; }
+.pr-badge { margin-left: 6px; padding: 1px 6px; border-radius: 999px; font-size: .7rem; font-weight: 700; vertical-align: middle;
+  color: var(--energy); background: color-mix(in srgb, var(--energy) 20%, transparent); }
 .best-notice { margin: 0; padding: 8px 12px; border-radius: 999px; text-align: center; font-weight: 700;
   color: var(--energy); background: color-mix(in srgb, var(--energy) 16%, transparent); }
 

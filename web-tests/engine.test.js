@@ -63,6 +63,32 @@ test("progress maths matches Swift", () => {
   }
 });
 
+test("personal records match Swift", () => {
+  for (const c of golden.records) {
+    const r = E.records(c.sets, c.bodyweight);
+    assert.deepEqual(r.top, c.top);
+    assert.deepEqual(r.repsAtWeight, c.repsAtWeight);
+    assert.deepEqual(r.bestSession, c.bestSession);
+    if (c.oneRepMax) { assert.deepEqual(r.oneRepMax.set, c.oneRepMax.set); near(r.oneRepMax.kg, c.oneRepMax.kg, "1RM"); }
+    else assert.equal(r.oneRepMax, null);
+    c.sets.forEach((s, i) => assert.deepEqual(E.newRecords(s, c.sets.slice(0, i), c.bodyweight), c.newRecords[i], `set ${i}`));
+  }
+});
+
+// Same cases as newRecordsOnlyBeatExistingOnes in ProgressMathTests.swift.
+test("only beating an existing record counts", () => {
+  const s = (day, reps, weightKg, session) => ({ date: day * 864e5, reps, weightKg, session });
+  const earlier = [s(1, 10, 50, "a"), s(1.1, 10, 50, "a")], b = [s(2, 8, 50, "b"), s(2.1, 8, 50, "b")];
+  assert.deepEqual(E.newRecords(s(1, 10, 50, "a"), [], false), []);
+  assert.deepEqual(E.newRecords(s(2, 1, 55, "b"), earlier, false), ["weight"]);
+  assert.deepEqual(E.newRecords(s(2, 11, 50, "b"), earlier, false), ["repsAtWeight", "oneRepMax"]);
+  assert.deepEqual(E.newRecords(s(2, 10, 40, "b"), earlier, false), []);
+  assert.deepEqual(E.newRecords(s(2.2, 8, 50, "b"), [...earlier, ...b], false), ["sessionVolume"]);
+  assert.deepEqual(E.newRecords(s(2.3, 8, 50, "b"), [...earlier, ...b, s(2.2, 8, 50, "b")], false), []);
+  assert.deepEqual(E.newRecords(s(3, 11, 40, "c"), [s(1, 12, 0, "a")], true), []);
+  assert.deepEqual(E.newRecords(s(3, 13, 0, "c"), [s(1, 12, 0, "a")], true), ["reps", "sessionVolume"]);
+});
+
 // Same cases as timingAveragesAcrossMidnight and oneRepMaxOnlyInReliableRange in SleepQualityTests.swift (tests run with TZ=UTC).
 test("sleep timing, debt and one-rep max match Swift", () => {
   const base = Date.UTC(2026, 2, 1);
