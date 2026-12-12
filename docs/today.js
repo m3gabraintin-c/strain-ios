@@ -4,7 +4,8 @@ import { $, allDays, assessNow, cap, caption, card, changed, changeText, chart, 
   loadCard, meta, METRICS, mf, NAG_AFTER, noDataHelp, num, openSheet, plural, popSheet, prefs, recommendationCard, replaceSheet, ring, s,
   save, segmented, sleepTarget, strengthInput, tapCard, targetOf, tile, timeText, toast, today, undoable, unit, WEEK } from "./ui.js";
 import { foodSettings, openFoodToday } from "./food.js";
-import { exportBackup, importSheet, refresh } from "./app.js";
+import { exportBackup, importSheet } from "./settings.js";
+import { refresh } from "./app.js";
 
 // ============================================================ Today
 

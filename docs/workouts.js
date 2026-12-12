@@ -4,7 +4,8 @@ import { caption, card, chart, chartTable, dayText, db, describeRecord, duration
   kgText, longDate, num, openSheet, plural, records, refToMs, s, segmented, sessionDay, sessionLoad, setsOf, shortDate, tapCard, tile,
   timeText, today, toUnit, unit, weightText, workouts } from "./ui.js";
 import { sessionEditor } from "./log.js";
-import { importSheet, refresh } from "./app.js";
+import { importSheet } from "./settings.js";
+import { refresh } from "./app.js";
 
 // ============================================================ Progress
 
