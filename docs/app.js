@@ -2,40 +2,15 @@
 // StrainCore); the log is stored in the app's own backup format so a web export restores in the app.
 import * as E from "./engine.js";
 import { checkHealthCSV, HISTORY_DAYS, importHealthExport, parseHealthCSV } from "./health.js";
-import { $, allDays, caption, card, changed, chart, dayText, db, drawSheet, durationText, energyNum, energyText, energyUnitName,
-  entriesOn, exById, exerciseKcalOn, firstWeekday, food, formatted, fromUnit, h, header, health, healthWorkoutsOn, heightText, kgText,
-  kj, meta, METRICS, mf, noDataHelp, nowRef, num, numberOrNull, openSheet, PLACEHOLDER, plural, popSheet, portionText, prefs, refToMs,
-  replaceSheet, REPO, ring, save, segmented, setData, setsOf, shortDate, sleepTarget, sumOf, tapCard, targetOf, tile, toast, today,
-  toUnit, undoable, unit, uuid, workouts } from "./ui.js";
-import { checkinSheet, howItWorks, loadChart, loadDetail, metricDetail, renderToday, welcomeSheet } from "./today.js";
+import { $, caption, card, changed, chart, dayText, db, drawSheet, durationText, energyNum, energyText, energyUnitName, entriesOn,
+  exById, exerciseKcalOn, firstWeekday, food, formatted, fromUnit, h, header, health, healthWorkoutsOn, heightText, kgText, kj, meta,
+  nowRef, num, numberOrNull, openSheet, PLACEHOLDER, plural, popSheet, portionText, prefs, refToMs, replaceSheet, REPO, ring, save,
+  segmented, setData, setsOf, shortDate, sleepTarget, sumOf, tapCard, targetOf, tile, toast, today, toUnit, undoable, unit, uuid,
+  workouts } from "./ui.js";
+import { checkinSheet, howItWorks, renderToday, welcomeSheet } from "./today.js";
 import { renderLog, routineById, routinesSheet } from "./log.js";
 import { renderWorkouts, showProgress } from "./workouts.js";
-
-// ============================================================ Trends
-
-let trendRange = 28;
-function renderTrends() {
-  const days = allDays(), keys = E.lastDays(today(), trendRange);
-  return [
-    segmented([[7, "7 days"], [28, "28 days"], [90, "90 days"]], trendRange, v => { trendRange = v; refresh(); }, "Range"),
-    ["sleep", "restingHR", "hrv", "heartRate", "energy"].map(k => {
-      const m = METRICS[k];
-      const values = Object.fromEntries(keys.map(d => [d, days[d]?.[m.field]]).filter(([, v]) => v != null));
-      const base = E.baseline(Object.values(values));
-      return card(
-        h("button", { class: "item", type: "button", style: "padding:0", onclick: () => openSheet(m.short, () => metricDetail(m, trendRange)), "aria-label": `${m.title}. Shows details` },
-          header(m.title, { color: m.color, glyph: m.glyph, trailing: base && `avg ${mf(m, base.mean)}`, chevron: true })),
-        Object.keys(values).length
-          ? [chart({ keys, values, color: m.color, bars: m.bars, band: m.bars ? null : base, axes: true, height: 160, format: v => mf(m, v), label: m.title,
-                     hint: (m.bars ? "" : "Shaded band: your usual range · ") + "Tap a day for its value" })]
-          : noDataHelp(m.what));
-    }),
-    card(h("button", { class: "item", type: "button", style: "padding:0", onclick: () => openSheet("Training load", () => loadDetail(trendRange)), "aria-label": "Load ratio. Shows details" },
-        header("Load ratio", { color: "load", glyph: "◔", chevron: true })),
-      loadChart(keys, 190),
-      caption("Higher of activity and strength ratio, from complete days before each date.")),
-  ];
-}
+import { renderTrends } from "./trends.js";
 
 // ============================================================ exercise catalog (ExerciseCatalog.swift)
 
@@ -1119,7 +1094,7 @@ if ("serviceWorker" in navigator && location.protocol === "https:") navigator.se
 // Every copy of Strain, in a browser tab or on a home screen, checks for a new release when it comes to the
 // front and every 30 minutes. If one is out it reloads at once, unless you're in the middle of a form.
 // Your data is in this browser's storage, so a reload loses nothing.
-const RELEASE_FILES = ["index.html", "app.js", "ui.js", "today.js", "log.js", "workouts.js", "engine.js", "health.js", "style.css"];
+const RELEASE_FILES = ["index.html", "app.js", "ui.js", "today.js", "log.js", "workouts.js", "trends.js", "engine.js", "health.js", "style.css"];
 let releaseStamp = null;
 async function currentRelease() {
   const heads = await Promise.all(RELEASE_FILES.map(f => fetch(f, { method: "HEAD", cache: "no-store" })));
