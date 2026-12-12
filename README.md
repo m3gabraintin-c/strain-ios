@@ -1,5 +1,7 @@
 # Strain
 
+[![CI](https://github.com/m3gabraintin-c/strain-ios/actions/workflows/ci.yml/badge.svg)](https://github.com/m3gabraintin-c/strain-ios/actions/workflows/ci.yml)
+
 A personal iPhone app that reads your Apple Health data, logs strength sets, and suggests whether to **do more**, **keep it steady** or **do less** today.
 
 - Works with or without an Apple Watch. A 30-second daily check-in (sleep quality, energy, soreness) plus last night's sleep gives advice from day one. With a watch, heart rate variability and resting heart rate join after 14 days.
