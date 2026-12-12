@@ -90,6 +90,13 @@ test("food maths match Swift (FoodMathTests.swift)", () => {
   assert.ok(Math.abs(E.scaled(95.4, 127.4) - 121.54) < 0.01);
   assert.equal(E.remaining(2000, 121, 300, false), 1879);
   assert.equal(E.remaining(2000, 121, 300, true), 2179);
+  const s = E.daySummary([{ kcal: 500, proteinG: 30 }, { kcal: 300, proteinG: null }, { kcal: 200, proteinG: 12.5 }], 300, 2000, 120, true);
+  assert.equal(s.proteinG, 42.5); assert.equal(s.proteinTargetG, 120); assert.ok(Math.abs(s.proteinShare - 42.5 / 120) < 1e-9); assert.equal(s.kcalLeft, 1300);
+  const unset = E.daySummary([], 0, 2000, 0, false);
+  assert.equal(unset.proteinTargetG, null); assert.equal(unset.proteinShare, null); assert.equal(unset.kcalLeft, 2000);
+  assert.equal(E.daySummary([], 0, 2000, undefined, false).proteinTargetG, null);
+  const over = E.daySummary([{ kcal: 2500, proteinG: 150 }], 300, 2000, 120, false);
+  assert.equal(over.proteinShare, 1); assert.equal(over.kcalLeft, -500);
   const t = E.weightTrend([80, 79, 81]);
   assert.equal(t[0], 80); assert.ok(Math.abs(t[1] - 79.9) < 1e-9); assert.ok(Math.abs(t[2] - 80.01) < 1e-9);
   assert.equal(E.trendPerWeek([{ day: "2026-03-01", kg: 80 }, { day: "2026-03-05", kg: 79 }]), null);

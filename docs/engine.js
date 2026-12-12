@@ -356,6 +356,13 @@ export const bmi = (weightKg, heightCm) => weightKg / (heightCm / 100) ** 2;
 export const scaled = (per100, amount) => per100 * amount / 100;
 /** Calories you can still eat today. Exercise counts only when you choose to add it. */
 export const remaining = (targetKcal, eatenKcal, exerciseKcal, exerciseInBudget) => targetKcal + (exerciseInBudget ? exerciseKcal : 0) - eatenKcal;
+/** Protein eaten against its target, and energy left, from a day's entries [{kcal, proteinG}]. A target of 0, null or undefined means not set.
+ *  proteinShare is protein over target, 0..1, or null without a target. */
+export function daySummary(entries, exerciseKcal, targetKcal, targetProteinG, exerciseInBudget) {
+  const proteinG = entries.reduce((a, e) => a + (e.proteinG ?? 0), 0), target = targetProteinG > 0 ? targetProteinG : null;
+  return { proteinG, proteinTargetG: target, proteinShare: target ? Math.min(1, proteinG / target) : null,
+           kcalLeft: remaining(targetKcal, entries.reduce((a, e) => a + e.kcal, 0), exerciseKcal, exerciseInBudget) };
+}
 /** Smoothed weight after each weigh-in, oldest first; each moves the trend 10% of the way. shortcut: gaps not interpolated. */
 export function weightTrend(weights) {
   const out = [];

@@ -30,6 +30,25 @@ public enum FoodMath {
         targetKcal + (exerciseInBudget ? exerciseKcal : 0) - eatenKcal
     }
 
+    /// What the Today screen's food card shows for one day.
+    public struct DaySummary: Equatable, Sendable {
+        public var proteinG: Double
+        /// nil when no protein target is set.
+        public var proteinTargetG: Double?
+        public var kcalLeft: Double
+        /// Protein eaten as a share of the target, 0...1; nil without a target.
+        public var proteinShare: Double? { proteinTargetG.map { min(1, proteinG / $0) } }
+    }
+
+    /// Protein eaten against its target, and energy left, from a day's entries. A target of 0 or less means not set.
+    public static func daySummary(entries: [(kcal: Double, proteinG: Double?)], exerciseKcal: Double, targetKcal: Double,
+                                  targetProteinG: Double?, exerciseInBudget: Bool) -> DaySummary {
+        let eaten = entries.reduce(0) { $0 + $1.kcal }
+        return DaySummary(proteinG: entries.reduce(0) { $0 + ($1.proteinG ?? 0) },
+                          proteinTargetG: targetProteinG.flatMap { $0 > 0 ? $0 : nil },
+                          kcalLeft: remaining(targetKcal: targetKcal, eatenKcal: eaten, exerciseKcal: exerciseKcal, exerciseInBudget: exerciseInBudget))
+    }
+
     /// Smoothed weight after each weigh-in, oldest first. Daily weights jump with water; the trend shows the direction.
     /// shortcut: missing days are skipped, not interpolated; fine for weigh-ins most mornings.
     public static func weightTrend(_ weights: [Double]) -> [Double] {

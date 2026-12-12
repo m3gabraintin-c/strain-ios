@@ -12,6 +12,8 @@ struct TodayView: View {
     @Query private var checkIns: [CheckIn]
     /// Strength load per day, first log day and check-ins, supplied by the app's log.
     var strength: StrengthInput = .none
+    /// Switches to the Food tab.
+    var openFood: () -> Void = {}
     @State private var detail: TodayDetail?
     @State private var checkingIn = false
 
@@ -33,6 +35,7 @@ struct TodayView: View {
                 if let snapshot {
                     let a = assess(snapshot)
                     open(.recovery) { RecommendationCard(assessment: a, tappable: true) }
+                    TodayFoodCard(openFood: openFood)
                     CheckInCard(checkIn: checkIns.first { $0.day == calendar.dayKey() }) { checkingIn = true }
                     sickCard
                     open(.recovery) { ComponentRings(components: a.components, tappable: true) }
@@ -203,6 +206,69 @@ struct RecommendationCard: View {
         case .buildingBaseline(let days): "Building your baseline (\(days)/14 days)"
         case .notEnoughData: "Not enough data today"
         }
+    }
+}
+
+/// Today's protein against its target and energy left; taps through to the Food tab (web: todayFoodCard).
+struct TodayFoodCard: View {
+    var openFood: () -> Void
+    @Environment(HealthModel.self) private var health
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Query private var entries: [FoodEntry]
+    @Query private var burns: [BurnEntry]
+    @AppStorage(FoodPrefs.startWeightKg) private var startWeightKg = 0.0
+    @AppStorage(FoodPrefs.targetKcal) private var targetKcal = 0.0
+    @AppStorage(FoodPrefs.targetProteinG) private var targetProteinG = 0.0
+    @AppStorage(FoodPrefs.exerciseInBudget) private var exerciseInBudget = false
+    @AppStorage(FoodPrefs.energyUnit) private var energyUnit = "kcal"   // redraws when it changes
+    @State private var showSettings = false
+
+    private var calendar: Calendar { .autoupdatingCurrent }
+
+    var body: some View {
+        let day = calendar.dayKey()
+        // Same exercise as the Food tab: typed burns plus Apple Health workouts (none from sample data).
+        let workouts = health.snapshot?.isSample == true ? [] : (health.snapshot?.workouts ?? []).filter { calendar.dayKey($0.start) == day }
+        let exercise = burns.filter { $0.day == day }.reduce(0) { $0 + $1.kcal } + workouts.reduce(0) { $0 + ($1.energyKcal ?? 0) }
+        let s = FoodMath.daySummary(entries: entries.filter { $0.day == day }.map { ($0.kcal, $0.proteinG) }, exerciseKcal: exercise,
+                                    targetKcal: targetKcal > 0 ? targetKcal : FoodPrefs.placeholder.kcal,
+                                    targetProteinG: targetProteinG, exerciseInBudget: exerciseInBudget)
+        let protein = "\(Int(s.proteinG.rounded())) g"
+        let energy = FoodPrefs.text(abs(s.kcalLeft))
+        let leftWord = s.kcalLeft >= 0 ? "left" : "over"
+        Card {
+            Button(action: openFood) {
+                VStack(alignment: .leading, spacing: 12) {
+                    CardHeader(title: "Food today", symbol: "fork.knife", color: Theme.energy, showsChevron: true)
+                    let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
+                    layout {
+                        StatTile(title: "Protein", value: protein, detail: s.proteinTargetG.map { "of \(Int($0.rounded())) g" } ?? "no target")
+                        StatTile(title: "Energy", value: energy, detail: leftWord)
+                    }
+                    if let share = s.proteinShare { ProgressView(value: share).tint(Theme.energy) }
+                }
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Food today: \(protein) protein\(s.proteinTargetG.map { " of \(Int($0.rounded())) g" } ?? ""), \(energy) \(leftWord)")
+            .accessibilityHint("Opens the Food tab")
+            .accessibilityAddTraits(.isButton)
+            if s.proteinTargetG == nil {
+                // Food settings needs a profile first; without one the Food tab asks for it.
+                Button { startWeightKg > 0 ? (showSettings = true) : openFood() } label: {
+                    HStack {
+                        Text("Set a protein target").font(.subheadline.bold())
+                        Spacer()
+                        Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.tertiary)
+                    }
+                    .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint(startWeightKg > 0 ? "Opens Food settings" : "Opens the Food tab")
+            }
+        }
+        .sheet(isPresented: $showSettings) { FoodSettingsView() }
     }
 }
 

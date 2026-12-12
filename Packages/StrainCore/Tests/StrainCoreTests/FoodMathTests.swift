@@ -19,6 +19,20 @@ import Testing
     #expect(FoodMath.remaining(targetKcal: 2000, eatenKcal: 121, exerciseKcal: 300, exerciseInBudget: true) == 2179)
 }
 
+@Test func daySummaryForToday() {
+    let entries: [(kcal: Double, proteinG: Double?)] = [(500, 30), (300, nil), (200, 12.5)]
+    let s = FoodMath.daySummary(entries: entries, exerciseKcal: 300, targetKcal: 2000, targetProteinG: 120, exerciseInBudget: true)
+    #expect(s.proteinG == 42.5)          // entries without protein count as 0
+    #expect(s.proteinTargetG == 120)
+    #expect(abs(s.proteinShare! - 42.5 / 120) < 1e-9)
+    #expect(s.kcalLeft == 1300)
+    let unset = FoodMath.daySummary(entries: [], exerciseKcal: 0, targetKcal: 2000, targetProteinG: 0, exerciseInBudget: false)
+    #expect(unset.proteinTargetG == nil && unset.proteinShare == nil && unset.kcalLeft == 2000)
+    #expect(FoodMath.daySummary(entries: [], exerciseKcal: 0, targetKcal: 2000, targetProteinG: nil, exerciseInBudget: false).proteinTargetG == nil)
+    let over = FoodMath.daySummary(entries: [(2500, 150)], exerciseKcal: 300, targetKcal: 2000, targetProteinG: 120, exerciseInBudget: false)
+    #expect(over.proteinShare == 1 && over.kcalLeft == -500)
+}
+
 @Test func weightTrendSmoothsAndGivesWeeklyChange() {
     let trend = FoodMath.weightTrend([80, 79, 81])
     #expect(trend[0] == 80)

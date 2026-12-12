@@ -34,16 +34,22 @@ struct RootView: View {
     @Query private var sessions: [TrainingSession]
     @Query private var checkIns: [CheckIn]
     @State private var undo = UndoCenter()
+    @State private var tab = "today"
 
     var body: some View {
         let strength = StrengthInput(sessions: sessions, checkIns: checkIns, calendar: .autoupdatingCurrent)
-        TabView {
-            Tab("Today", systemImage: "circle.circle") { TodayView(strength: strength) }
-            Tab("Log", systemImage: "square.and.pencil") { LogView() }
-            Tab("Food", systemImage: "fork.knife") { FoodScreen() }
-            Tab("Workouts", systemImage: "figure.mixed.cardio") { WorkoutsScreen() }
-            Tab("Trends", systemImage: "chart.xyaxis.line") { TrendsView(strength: strength) }
-            Tab("Settings", systemImage: "gearshape") { SettingsView() }
+        TabView(selection: $tab) {
+            Tab("Today", systemImage: "circle.circle", value: "today") {
+                TodayView(strength: strength) {
+                    UserDefaults.standard.set("today", forKey: "foodView")   // FoodScreen's picker
+                    tab = "food"
+                }
+            }
+            Tab("Log", systemImage: "square.and.pencil", value: "log") { LogView() }
+            Tab("Food", systemImage: "fork.knife", value: "food") { FoodScreen() }
+            Tab("Workouts", systemImage: "figure.mixed.cardio", value: "workouts") { WorkoutsScreen() }
+            Tab("Trends", systemImage: "chart.xyaxis.line", value: "trends") { TrendsView(strength: strength) }
+            Tab("Settings", systemImage: "gearshape", value: "settings") { SettingsView() }
         }
         .tint(Theme.load)
         .overlay(alignment: .bottom) {

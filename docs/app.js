@@ -449,6 +449,7 @@ function renderToday() {
         h("button", { class: "btn primary", type: "button", onclick: () => openSheet("Import from Apple Health", importSheet) }, "Import from Apple Health"),
         h("button", { class: "btn", type: "button", onclick: () => openSheet("Check-in", () => checkinSheet(t)) }, "Do a check-in"))),
     recommendationCard(a, () => openSheet("Recovery", recoveryDetail)),
+    todayFoodCard(),
     checkInCard(t),
     card(h("label", { class: "check", for: "sick" }, h("span", null, "✚ I'm sick, sore or injured"), sick), caption("Turns back off tomorrow.")),
     componentRings(a.components, () => openSheet("Recovery", recoveryDetail)),
@@ -1755,6 +1756,24 @@ function renderFood() {
     foodView === "history" ? foodHistory() : foodView === "progress" ? foodProgress() : foodToday(),
     h("button", { class: "btn wide", type: "button", onclick: () => openSheet("Food settings", foodSettings) }, "Food settings"),
   ];
+}
+
+/** Today screen: protein against its target and energy left; taps through to the Food tab (iPhone: TodayFoodCard). */
+function todayFoodCard() {
+  const day = today(), s = E.daySummary(entriesOn(day), exerciseKcalOn(day), targetOf("kcal"), food.targets.proteinG, food.exerciseInBudget);
+  const protein = `${Math.round(s.proteinG)} g`, of = s.proteinTargetG != null ? ` of ${Math.round(s.proteinTargetG)} g` : "";
+  const energy = energyText(Math.abs(s.kcalLeft)), left = s.kcalLeft >= 0 ? "left" : "over";
+  const openFood = () => { foodView = "today"; foodDay = null; location.hash = "food"; };
+  return card(
+    h("button", { class: "item", type: "button", style: "flex-direction:column;align-items:stretch;padding:0",
+                  "aria-label": `Food today: ${protein} protein${of}, ${energy} ${left}. Opens the Food tab`, onclick: openFood },
+      header("Food today", { color: "energy", glyph: "🍽", chevron: true }),
+      h("div", { class: "tiles", "aria-hidden": "true", style: "grid-template-columns:repeat(auto-fit,minmax(140px,1fr))" }, tile("Protein", protein, of ? of.trim() : "no target"), tile("Energy", energy, left)),
+      s.proteinShare != null && h("div", { class: "bar-track", "aria-hidden": "true" },
+        h("div", { style: `width:${Math.max(2, s.proteinShare * 100)}%;background:var(--energy)` }))),
+    // Food settings needs a profile first; without one the Food tab asks for it.
+    s.proteinTargetG == null && h("button", { class: "item", type: "button", onclick: food.profile ? () => openSheet("Food settings", foodSettings) : openFood },
+      h("span", { class: "grow" }, h("b", { style: "font-size:.9rem" }, "Set a protein target")), h("span", { class: "chev", "aria-hidden": "true" }, "›")));
 }
 
 function foodToday() {
