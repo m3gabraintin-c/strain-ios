@@ -4,222 +4,12 @@ import * as E from "./engine.js";
 import { checkHealthCSV, HISTORY_DAYS, importHealthExport, parseHealthCSV } from "./health.js";
 import { $, allDays, caption, card, changed, chart, chartTable, dayText, db, describeRecord, drawSheet, durationText, energyNum,
   energyText, energyUnitName, entriesOn, exById, exerciseKcalOn, firstWeekday, food, formatted, fromUnit, h, header, health,
-  healthWorkoutsOn, heightText, kgText, kj, lastSetOf, longDate, meta, METRICS, mf, msToRef, noDataHelp, nowRef, num, numberOrNull,
-  openSheet, PLACEHOLDER, plural, popSheet, portionText, prefs, records, refToMs, replaceSheet, REPO, ring, s, save, segmented,
-  sessionDay, sessionLoad, setData, setsOf, shortDate, sleepTarget, stepper, sumOf, tapCard, targetOf, tile, timeText, toast, today,
-  todaySession, toUnit, undoable, unit, unitStep, uuid, weightText, workouts } from "./ui.js";
+  healthWorkoutsOn, heightText, kgText, kj, longDate, meta, METRICS, mf, noDataHelp, nowRef, num, numberOrNull, openSheet, PLACEHOLDER,
+  plural, popSheet, portionText, prefs, records, refToMs, replaceSheet, REPO, ring, s, save, segmented, sessionDay, sessionLoad, setData,
+  setsOf, shortDate, sleepTarget, sumOf, tapCard, targetOf, tile, timeText, toast, today, toUnit, undoable, unit, uuid, weightText,
+  workouts } from "./ui.js";
 import { checkinSheet, howItWorks, loadChart, loadDetail, metricDetail, renderToday, welcomeSheet } from "./today.js";
-
-// ============================================================ Log
-
-let selected = null, logReps = null, logWeight = null;
-let restUntil = 0, bestNotice = null;
-const routineById = id => db.routines.find(r => r.id === id);
-const restText = sec => sec % 60 ? (sec < 60 ? `${sec} s` : `${Math.floor(sec / 60)} min ${sec % 60} s`) : `${sec / 60} min`;
-
-/** Counts down on screen only: no notifications, so it works while the page is open. */
-function restTick() {
-  const left = Math.ceil((restUntil - Date.now()) / 1000), el = $("rest-left");
-  if (left > 0) { if (el) el.textContent = `Rest ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`; return; }
-  clearInterval(restTick.timer); restTick.timer = null;
-  if (restUntil) { restUntil = 0; navigator.vibrate?.([200, 100, 200]); toast("Rest over"); if (shownTab === "log") refresh(); }
-}
-function startRest(ms) {
-  restUntil = ms;
-  clearInterval(restTick.timer); restTick.timer = setInterval(restTick, 250);
-}
-function restBar() {
-  if (restUntil <= Date.now()) return null;
-  return h("div", { class: "row rest-bar", role: "timer", "aria-label": "Rest timer" },
-    h("b", { id: "rest-left", class: "grow", style: "font-variant-numeric:tabular-nums" }, ""),
-    h("button", { class: "btn", type: "button", onclick: () => { startRest(restUntil + 15e3); restTick(); } }, "+15 s"),
-    h("button", { class: "btn", type: "button", onclick: () => { restUntil = 0; clearInterval(restTick.timer); refresh(); } }, "Skip"));
-}
-
-function renderLog() {
-  const routine = routineById(prefs.activeRoutine);
-  const all = db.exercises.filter(e => !e.isArchived);
-  const active = routine ? routine.exerciseIDs.map(exById).filter(e => e && !e.isArchived) : all;
-  if (!exById(selected) || exById(selected).isArchived) { selected = active[0]?.id ?? null; logReps = logWeight = null; }
-  const ex = exById(selected), last = ex && lastSetOf(ex.id);
-  if (logReps == null) { logReps = last?.reps ?? 10; logWeight = last?.weightKg ?? 0; }   // logWeight is kg
-  const session = todaySession();
-  const add = (reps, weightKg, note) => {
-    let s = todaySession();
-    if (!s) { s = { id: uuid(), date: nowRef(), durationMinutes: null, effort: null, sets: [] }; db.sessions.push(s); }
-    // A personal best beats every earlier set of this exercise; the very first set doesn't count as one.
-    const repsFirst = ex.kind === "bodyweight", top = E.best(records(ex.id), repsFirst), rec = { reps, weightKg };
-    const isBest = top && E.isBetter(rec, top, repsFirst);
-    s.sets.push({ id: uuid(), exerciseID: ex.id, reps, weightKg, note, createdAt: nowRef() });
-    if (prefs.restSeconds > 0) startRest(Date.now() + prefs.restSeconds * 1000);
-    if (isBest) { bestNotice = `🏆 New personal best: ${describeRecord(ex, rec)}`; setTimeout(() => { bestNotice = null; if (shownTab === "log") refresh(); }, 5000); }
-    changed(); toast(`Added: ${ex.name}, ${reps} reps.`);
-    restTick();
-  };
-  const doneToday = new Set((session?.sets ?? []).map(x => x.exerciseID));
-  const countToday = id => (session?.sets ?? []).filter(x => x.exerciseID === id).length;
-  const next = routine && active.find(e => !doneToday.has(e.id) && e.id !== selected);
-  return [
-    card(
-      h("div", { class: "row", style: "justify-content:space-between" }, h("h3", null, "Exercise"),
-        h("label", { class: "row", style: "gap:6px" }, h("small", null, "Routine"),
-          h("select", { "aria-label": "Routine", onchange: e => {
-            if (e.target.value === "edit") { e.target.value = prefs.activeRoutine ?? ""; openSheet("Routines", routinesSheet); return; }
-            prefs.activeRoutine = e.target.value || null; selected = null; logReps = logWeight = null; save(); refresh(); } },
-            h("option", { value: "", selected: !routine }, "All exercises"),
-            db.routines.map(r => h("option", { value: r.id, selected: r === routine }, r.name)),
-            h("option", { value: "edit" }, "Edit routines…")))),
-      active.length ? h("div", { class: "chips", role: "radiogroup", "aria-label": "Exercise" }, active.map(e =>
-        h("button", { type: "button", class: "chip", role: "radio", "aria-checked": String(e.id === selected),
-                      onclick: () => { selected = e.id; logReps = logWeight = null; refresh(); } },
-          (routine && doneToday.has(e.id) ? "✓ " : "") + e.name + (routine && countToday(e.id) ? ` · ${countToday(e.id)}` : ""))))
-        : caption(routine ? "This routine has no active exercises. Edit it in Settings → Routines." : "No active exercises. Add one in Settings → Manage exercises."),
-      routine && active.length > 0 && h("div", { class: "row", style: "justify-content:space-between" },
-        caption(`${active.filter(e => doneToday.has(e.id)).length} of ${active.length} exercises done today`),
-        next && h("button", { class: "link strong", type: "button", onclick: () => { selected = next.id; logReps = logWeight = null; refresh(); } }, `Next: ${next.name}`)),
-      ex && [
-        h("label", { class: "field" }, "Reps", stepper("reps", logReps, 1, 0, 1000, "reps")),
-        h("label", { class: "field" }, `${ex.kind === "bodyweight" ? "Added weight" : ex.perArm ? "Weight per arm" : "Weight"} (${unit()})`,
-          stepper("weight", +toUnit(logWeight).toFixed(2), unitStep(), 0, Math.round(toUnit(1000)), `weight in ${unit() === "lb" ? "pounds" : "kilograms"}`)),
-        h("label", { class: "field" }, "Note", h("input", { id: "note", type: "text", maxlength: 200, placeholder: "optional" })),
-        h("label", { class: "field" }, "Rest timer", h("select", { onchange: e => { prefs.restSeconds = +e.target.value; save(); } },
-          [0, 30, 60, 90, 120, 180].map(v => h("option", { value: v, selected: v === prefs.restSeconds }, v ? restText(v) : "Off")))),
-        last && caption(`Pre-filled from your last ${ex.name}: ${last.reps} reps, ${weightText(last)}, ${shortDate(refToMs(last.createdAt))}.`),
-        h("div", { class: "row" },
-          last && h("button", { class: "btn", type: "button", style: "flex:1", onclick: () => add(last.reps, last.weightKg, last.note) },
-            "↺ Repeat " + describeRecord(ex, { reps: last.reps, weightKg: last.weightKg })),
-          h("button", { class: "btn primary", type: "button", style: "flex:1", onclick: () => {
-            const reps = Math.round(+$("reps").value), weightKg = fromUnit(+$("weight").value);
-            if (!(reps >= 0 && reps <= 1000) || !(weightKg >= 0 && weightKg <= 1000)) { toast(`Reps must be 0–1000 and weight 0–${Math.round(toUnit(1000))} ${unit()}.`); return; }
-            logReps = reps; logWeight = weightKg;
-            add(reps, weightKg, $("note").value.trim());
-          } }, "+ Add set")),
-        bestNotice && h("p", { class: "best-notice", role: "status" }, bestNotice),
-        restBar(),
-      ]),
-    card(h("h3", null, "Today's session"), session ? sessionDetails(session) : caption("No sets logged today yet.")),
-    tapCard(() => openSheet("Past sessions", pastSessions), "Past sessions", header("Past sessions", { glyph: "🗓", chevron: true })),
-  ];
-}
-// Keep typed values when the page redraws.
-document.addEventListener("change", e => { if (e.target.id === "reps") logReps = +e.target.value; if (e.target.id === "weight") logWeight = fromUnit(+e.target.value); });
-
-/** Duration, effort and the sets of one session (SessionDetails in LogView.swift). */
-function sessionDetails(session) {
-  const id = session.id;
-  return [
-    h("div", { class: "grid2" },
-      h("label", { class: "field" }, "Duration (min)", h("input", { type: "number", inputmode: "decimal", min: 0, max: 600, value: session.durationMinutes ?? "",
-        onchange: e => { const v = e.target.value === "" ? null : +e.target.value; if (v != null && !(v >= 0 && v <= 600)) { toast("Duration must be 0–600 minutes."); return; } session.durationMinutes = v; changed(); } })),
-      h("label", { class: "field" }, "Effort (1–10)", h("select", { onchange: e => { session.effort = e.target.value === "" ? null : +e.target.value; changed(); } },
-        h("option", { value: "" }, "Not set"), Array.from({ length: 10 }, (_, i) => h("option", { value: String(i + 1), selected: session.effort === i + 1 }, String(i + 1)))))),
-    sessionLoad(session) == null ? caption("Enter duration and effort so this session counts toward strength load.")
-                                 : caption(`Strength load ${num(sessionLoad(session), 0)} (minutes × effort).`),
-    h("div", { class: "list" }, [...session.sets].sort((a, b) => a.createdAt - b.createdAt).map(set =>
-      h("button", { class: "item", type: "button", onclick: () => openSheet(exById(set.exerciseID)?.name ?? "Set", () => setEditor(id, set.id)),
-                    "aria-label": `${exById(set.exerciseID)?.name ?? "Unknown"}, ${set.reps} reps, ${weightText(set)}${set.note ? `, ${set.note}` : ""}. Edit` },
-        h("span", { class: "grow" }, h("span", null, `${exById(set.exerciseID)?.name ?? "Unknown"} · ${set.reps} reps`),
-          h("small", null, [weightText(set), set.note].filter(Boolean).join(" · "))), h("span", { class: "chev", "aria-hidden": "true" }, "›")))),
-  ];
-}
-function deleteSet(session, set) {
-  const at = session.sets.indexOf(set);
-  session.sets = session.sets.filter(x => x !== set);
-  changed();
-  undoable(`Deleted ${exById(set.exerciseID)?.name ?? "set"}, ${set.reps} reps.`, () => {
-    if (db.sessions.includes(session) && !session.sets.some(x => x.id === set.id)) session.sets.splice(at, 0, set);
-  });
-}
-
-function setEditor(sessionId, setId) {
-  const session = db.sessions.find(s => s.id === sessionId), set = session?.sets.find(x => x.id === setId);
-  if (!set) return caption("This set was deleted.");
-  const bw = exById(set.exerciseID)?.kind === "bodyweight";
-  return [
-    card(h("label", { class: "field" }, "Reps", stepper("edit-reps", set.reps, 1, 0, 1000, "reps")),
-      h("label", { class: "field" }, `${bw ? "Added weight" : "Weight"} (${unit()})`, stepper("edit-weight", +toUnit(set.weightKg).toFixed(2), unitStep(), 0, Math.round(toUnit(1000)), "weight")),
-      h("label", { class: "field" }, "Note", h("input", { id: "edit-note", type: "text", maxlength: 200, value: set.note }))),
-    h("button", { class: "btn primary wide", type: "button", onclick: () => {
-      const reps = Math.round(+$("edit-reps").value), w = fromUnit(+$("edit-weight").value);
-      if (!(reps >= 0 && reps <= 1000) || !(w >= 0 && w <= 1000)) { toast("Reps and weight must be between 0 and 1000."); return; }
-      Object.assign(set, { reps, weightKg: w, note: $("edit-note").value.trim() });
-      changed(); popSheet();
-    } }, "Save"),
-    h("button", { class: "btn destructive wide", type: "button", onclick: () => { popSheet(); deleteSet(session, set); } }, "Delete set"),
-  ];
-}
-
-function pastSessions() {
-  const list = [...db.sessions].sort((a, b) => b.date - a.date);
-  if (!list.length) return caption("No sessions yet.");
-  return card(h("div", { class: "list" }, list.map(s => h("button", { class: "item", type: "button", onclick: () => openSheet("Session", () => sessionEditor(s.id)) },
-    h("span", { class: "grow" }, h("span", null, longDate(refToMs(s.date))),
-      h("small", null, `${plural(s.sets.length, "set")} · ${s.durationMinutes != null ? `${Math.round(s.durationMinutes)} min` : "no duration"} · effort ${s.effort ?? "not set"}`)),
-    h("span", { class: "chev", "aria-hidden": "true" }, "›")))));
-}
-
-/** Saved lists of exercises (RoutinesView.swift). */
-function routinesSheet() {
-  return [
-    caption('A routine is a list of exercises you do together, like "Push day". Pick it on the Log screen to see just those exercises, in order.'),
-    h("div", { class: "list" }, db.routines.map(r => h("button", { class: "item", type: "button", onclick: () => openSheet(r.name, () => routineEditor(r.id)) },
-      h("span", { class: "grow" }, h("b", null, r.name), h("small", null, r.exerciseIDs.map(id => exById(id)?.name ?? "Deleted exercise").join(", "))),
-      h("span", { class: "chev", "aria-hidden": "true" }, "›")))),
-    h("button", { class: "btn primary", type: "button", onclick: () => openSheet("New routine", () => routineEditor(null)) }, "+ New routine"),
-  ];
-}
-let routineDraft = null;
-function routineEditor(id) {
-  const r = routineById(id);
-  if (!routineDraft || routineDraft.for !== id) routineDraft = { for: id, name: r?.name ?? "", ids: [...(r?.exerciseIDs ?? [])] };
-  const d = routineDraft, redraw = () => replaceSheet(() => routineEditor(id));
-  const move = (i, by) => { const [x] = d.ids.splice(i, 1); d.ids.splice(i + by, 0, x); redraw(); };
-  return [
-    h("label", { class: "field" }, "Name", h("input", { type: "text", maxlength: 60, value: d.name, placeholder: "e.g. Push day", oninput: e => { d.name = e.target.value; } })),
-    h("h3", null, "In this routine"),
-    d.ids.length ? h("div", { class: "list" }, d.ids.map((x, i) => h("div", { class: "item", style: "cursor:default" },
-      h("span", { class: "grow" }, exById(x)?.name ?? "Deleted exercise"),
-      h("button", { class: "btn round", type: "button", "aria-label": "Move up", disabled: i === 0, onclick: () => move(i, -1) }, "↑"),
-      h("button", { class: "btn round", type: "button", "aria-label": "Move down", disabled: i === d.ids.length - 1, onclick: () => move(i, 1) }, "↓"),
-      h("button", { class: "btn round", type: "button", "aria-label": "Remove", onclick: () => { d.ids.splice(i, 1); redraw(); } }, "×"))))
-      : caption("Tap exercises below to add them."),
-    h("h3", null, "Add exercises"),
-    h("div", { class: "list" }, db.exercises.filter(e => !e.isArchived && !d.ids.includes(e.id)).map(e =>
-      h("button", { class: "item", type: "button", "aria-label": `Add ${e.name}`, onclick: () => { d.ids.push(e.id); redraw(); } }, h("span", { class: "grow" }, "⊕ " + e.name)))),
-    h("div", { class: "row" },
-      r && h("button", { class: "btn", type: "button", style: "flex:1", onclick: () => {
-        const i = db.routines.indexOf(r); db.routines.splice(i, 1);
-        if (prefs.activeRoutine === r.id) prefs.activeRoutine = null;
-        routineDraft = null; popSheet(); changed();
-        undoable(`Deleted ${r.name}.`, () => db.routines.splice(i, 0, r));
-      } }, "Delete"),
-      h("button", { class: "btn primary", type: "button", style: "flex:1", onclick: () => {
-        const name = d.name.trim();
-        if (!name || !d.ids.length) { toast("Give the routine a name and at least one exercise."); return; }
-        if (r) Object.assign(r, { name, exerciseIDs: [...d.ids] });
-        else db.routines.push({ id: uuid(), name, exerciseIDs: [...d.ids], createdAt: nowRef() });
-        routineDraft = null; popSheet(); changed();
-      } }, "Save")),
-  ];
-}
-
-function sessionEditor(id) {
-  const session = db.sessions.find(s => s.id === id);
-  if (!session) return caption("This session was deleted.");
-  const d = new Date(refToMs(session.date)), pad = n => String(n).padStart(2, "0");
-  const local = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-  return [
-    card(h("label", { class: "field" }, "Date", h("input", { type: "datetime-local", value: local, onchange: e => {
-      const ms = new Date(e.target.value).getTime();
-      if (isFinite(ms)) { session.date = msToRef(ms); changed(); }
-    } })), sessionDetails(session)),
-    h("button", { class: "btn destructive wide", type: "button", onclick: () => {
-      if (!confirm(`Delete this session and its ${session.sets.length} sets? This can't be undone.`)) return;
-      db.sessions = db.sessions.filter(s => s.id !== id);
-      changed(); popSheet();
-    } }, "Delete session"),
-  ];
-}
+import { renderLog, routineById, routinesSheet, sessionEditor } from "./log.js";
 
 // ============================================================ Progress
 
@@ -1528,7 +1318,7 @@ function mergeFood(bf) {
 // ============================================================ routing
 
 const TABS = { today: ["Today", renderToday], log: ["Log", renderLog], food: ["Food", renderFood], workouts: ["Workouts", renderWorkouts], trends: ["Trends", renderTrends], settings: ["Settings", renderSettings] };
-let shownTab = null, updateReady = false;   // updateReady: see "updates for everyone"
+export let shownTab = null, updateReady = false;   // updateReady: see "updates for everyone"
 export function refresh() {
   if (location.hash === "#progress") { workoutsView = "progress"; history.replaceState(null, "", "#workouts"); }   // old links and bookmarks
   const tab = TABS[location.hash.slice(1)] ? location.hash.slice(1) : "today";
@@ -1557,7 +1347,7 @@ if ("serviceWorker" in navigator && location.protocol === "https:") navigator.se
 // Every copy of Strain, in a browser tab or on a home screen, checks for a new release when it comes to the
 // front and every 30 minutes. If one is out it reloads at once, unless you're in the middle of a form.
 // Your data is in this browser's storage, so a reload loses nothing.
-const RELEASE_FILES = ["index.html", "app.js", "ui.js", "today.js", "engine.js", "health.js", "style.css"];
+const RELEASE_FILES = ["index.html", "app.js", "ui.js", "today.js", "log.js", "engine.js", "health.js", "style.css"];
 let releaseStamp = null;
 async function currentRelease() {
   const heads = await Promise.all(RELEASE_FILES.map(f => fetch(f, { method: "HEAD", cache: "no-store" })));
