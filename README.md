@@ -134,13 +134,28 @@ Rules that protect your log:
 | `Strain/Localizable.xcstrings` | String catalog. Xcode fills it with the app's text when you build, ready for translations. The recommendation sentences come from StrainCore and are English only for now. |
 | `Strain/Food` | The Food tab: models (`FoodModels.swift`), screens, add and scan sheets, backup (`FoodBackup.swift`) and the food database `Foods.json`. |
 | `Strain/Today`, `Workouts`, `Progress`, `Trends`, `Settings` | The screens. The Workouts tab shows Apple Health workouts and logged sessions, with Progress as its second view. |
-| `StrainTests` | App tests: persistence, opening a store from before check-ins, backup round-trip with check-ins, no duplicates on restore, units. |
+| `StrainTests` | App tests: persistence, migrating stores from every shipped schema version (`MigrationTests.swift`), backup round-trip with check-ins, no duplicates on restore, units. |
 | `Config` | `Base.xcconfig` (shared), `Local.example.xcconfig` (template), `Strain.entitlements` (HealthKit), `Info.plist` (the `strain://` link the web version uses). |
 | `docs` | The web version served by GitHub Pages: `app.js` (screens), `engine.js` (StrainCore in JavaScript), `health.js` (Health export import), `sw.js` and `manifest.webmanifest` (home-screen install and offline). |
 | `scripts`, `.githooks` | `install-on-phone.sh` reinstalls the app over Wi-Fi; `build-foods.py` rebuilds `docs/foods.json` and `Strain/Food/Foods.json` from the FSANZ spreadsheets saved in `.tmp/fsanz` (`python3 -I scripts/build-foods.py`, standard library only); the `post-commit` hook runs it after app changes. |
 | `web-tests` | Node tests for the web version. `golden/` is a Swift tool that runs StrainCore on generated synthetic cases so the JavaScript port can be compared with it. |
 
 Built only with SwiftUI, SwiftData, Swift Charts and HealthKit. No third-party packages.
+
+## Changing the data model
+
+Every store shape that has shipped is a `VersionedSchema` in `Strain/Log/SchemaVersions.swift`, and `StrainMigrationPlan` there says how to go from each one to the next. `SchemaV1` is the v1.0 tag; `SchemaV4` is v1.1 and lists the live `@Model` classes. The app opens its store through that plan, so a phone with an older store is migrated rather than failing to open (the app stops instead of replacing a store it can't open, so the log is never wiped).
+
+To add, remove or change any stored property or `@Model` (adding a model counts too):
+
+1. **Freeze the current version first.** `SchemaV4.models` must stop pointing at live classes. For each of its models, point at an older frozen copy if one has the same stored properties (for example `SchemaV1.Exercise`), or else copy its stored properties and a plain `init` into `SchemaV4` as a nested `@Model final class` with the same name, as `SchemaV2` and `SchemaV3` do. Never edit a frozen copy after that.
+2. Change the live model in `Strain/Log` or `Strain/Food`.
+3. Add `enum SchemaV5: VersionedSchema` with `Schema.Version(5, 0, 0)` and the live classes in `models`. Point `Store.schema` at `SchemaV5`.
+4. Append `SchemaV5.self` to `StrainMigrationPlan.schemas` and a stage from V4 to V5. Use `.lightweight` for added models, added optional properties, or properties with a default; use `.custom(fromVersion:toVersion:willMigrate:didMigrate:)` to fill new required values, split or rename data (a rename can also be lightweight with `@Attribute(originalName:)`).
+5. In `StrainTests/MigrationTests.swift`, add a test that builds a store with `SchemaV4` (as `inBetweenStoreOpensWithEveryRow` does), opens it with `Store.container`, and checks every row and field survived, and update `appUsesTheNewestPlannedSchema` to `SchemaV5`.
+6. If the change touches backed-up data, update `Backup` and the web version so backups still match field for field.
+
+Run the tests before installing on a phone with real data. Keep a backup from Settings before trying a new build on it.
 
 ## Never commit
 
