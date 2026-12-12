@@ -1,0 +1,50 @@
+# Changelog
+
+What changed in each release of Strain, for both the iPhone app and the web version.
+
+## v1.1 (2026-12-12)
+
+Everything since v1.0.
+
+### Added
+
+- **Web version** at https://m3gabraintin-c.github.io/strain-ios/, with everything the iPhone app has: Today, Log, Workouts, Trends and Settings with their detail pages. It works offline, can be added to the home screen, and keeps its data on the device.
+- The web version updates itself. Every open copy checks for a new release when it comes to the front and every 30 minutes, then reloads, or shows an "Update now" banner if you're in the middle of a form.
+- Apple Health on the web: import the Health app's export (zip or xml), or a small CSV of daily numbers. There is an iPhone Shortcut recipe for making that CSV, still marked untested.
+- **Check my CSV** on the web import screen checks a pasted or picked CSV before importing it and lists any problems in plain words (wrong columns, date format, numbers out of range or in the wrong unit, missing days).
+- A daily check-in (sleep quality, energy, soreness) that counts toward recovery, so Strain gives advice from day one, with or without an Apple Watch.
+- A first-run welcome that asks whether you have a watch, kg or lb, your sleep target and your exercises.
+- Sleep stages and a sleep quality score (duration, deep, REM, unbroken sleep), with a breakdown of last night and how the score works.
+- Overnight breathing, blood oxygen and wrist temperature against your usual; sleep debt; bedtime and wake-time consistency; a 14-night sleep stage chart.
+- **Workouts tab**: Apple Health workouts and logged strength sessions by month, each with a detail view (heart rate, heart rate zones, distance, pace, sets), a weekly summary with a training-day calendar and streak, and an estimated one-rep max on exercise progress.
+- An exercise catalog of about 50 exercises by muscle group, searchable when adding exercises.
+- Saved routines, a rest timer and a notice when you set a personal best on Log.
+- **Food tab**: a calorie tracker with an energy-left ring, macros, meals, exercise, weigh-ins, a history calendar and weight progress. It uses an offline database of 1,588 Australian foods, your own foods from labels, and a barcode scanner that matches only foods you've saved.
+- Tappable charts: tap a point for its value and date, and open cards for detail sheets with history and stats.
+- "Show as table" under charts.
+- CSV exports of sleep nights and Apple Health workouts in Settings.
+- A Share Strain link in Settings.
+- A script that rebuilds and reinstalls the app on your iPhone over Wi-Fi after each change, and weekly so free signing never runs out.
+- Automatic tests on every push for the web code and the shared Swift maths.
+- The MIT licence.
+- This changelog.
+
+### Changed
+
+- New look: recovery and component rings, a load gauge, sparkline cards, and a new app icon with dark and tinted versions.
+- Plain wording throughout, such as "42% more than usual" and "Heart rate variability" instead of abbreviations.
+- Weights show in kg or lb everywhere. They're still stored in kg, so switching loses nothing.
+- Recovery's sleep part uses the sleep quality score on nights that have sleep stages.
+- Deleting a set offers Undo instead of asking first.
+- When there isn't enough data for advice, Strain says what to do next.
+- The Workouts tab replaces Progress, which is now the tab's second view.
+- Backups now include check-ins, sleep stages, routines and food, and restore in both the iPhone app and the web version. Older backups still restore.
+- The web version follows the browser's and iPhone's text size, has larger tap targets, respects Reduce Motion and has higher contrast.
+- New read permissions: walking, running, cycling and swimming distance; breathing rate; blood oxygen; wrist temperature.
+
+### Fixed
+
+- Restoring a backup from the web or another install no longer duplicates the preset exercises: an exercise with the same name and type is merged.
+- Buttons meant to be hidden on the web page no longer show up.
+- The browser's cache can no longer hide a new release of the web version.
+- The CSV import now accepts decimal commas in semicolon-separated files and reports the real line number of a problem.
