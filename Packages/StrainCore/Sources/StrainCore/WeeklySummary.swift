@@ -33,15 +33,18 @@ public struct WeekSummary: Sendable, Equatable {
         let training = "\(count(sessions, "session")), \(count(sets, "set"))"
         let sleep = averageSleepHours.map { "\(fmt($0, 1)) h average sleep" } ?? "no sleep recorded"
         var parts = ["\(training), \(sleep)."]
-        let callParts: [(Advice, String)] = [(.doMore, "do more"), (.keepSteady, "keep steady"), (.doLess, "do less"), (.rest, "rest")]
-            .filter { days($0.0) > 0 }
-            .enumerated()
-            .map { i, pair in (pair.0, i == 0 ? "\(pair.1) \(count(days(pair.0), "day"))" : "\(pair.1) \(days(pair.0))") }
+        let names: [(advice: Advice, name: String)] = [(.doMore, "do more"), (.keepSteady, "keep steady"),
+                                                        (.doLess, "do less"), (.rest, "rest")]
+        var callParts: [String] = []
+        for entry in names where days(entry.advice) > 0 {
+            let n = days(entry.advice)
+            // Only the first count says "days", like "Do more 2 days, keep steady 3".
+            callParts.append(callParts.isEmpty ? "\(entry.name) \(count(n, "day"))" : "\(entry.name) \(n)")
+        }
         if callParts.isEmpty {
             parts.append("No daily calls yet.")
         } else {
-            let joined = callParts.map(\.1).joined(separator: ", ")
-            parts.append(joined.capitalizedFirst + ".")
+            parts.append(callParts.joined(separator: ", ").capitalizedFirst + ".")
         }
         return parts.joined(separator: " ")
     }
