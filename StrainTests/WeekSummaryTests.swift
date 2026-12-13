@@ -16,7 +16,9 @@ struct WeekSummaryAppTests {
     @Test func summarisesTheLogAndCheckInsLikeToday() throws {
         let cal = cal
         let sunday = cal.date(from: DateComponents(year: 2026, month: 3, day: 1))!
-        let ctx = try Store.container(inMemory: true).mainContext
+        // Keep the container alive: a context whose container was released crashes on use.
+        let container = try Store.container(inMemory: true)
+        let ctx = container.mainContext
         let ex = Exercise(name: "Test squat", kind: .weighted)
         ctx.insert(ex)
         var sessions: [TrainingSession] = []
@@ -44,6 +46,7 @@ struct WeekSummaryAppTests {
         #expect(s.averageSleepHours == 8)
         #expect(s.days(.doMore) == 6)
         #expect(s.days(.rest) == 1)   // marked sick today
+        withExtendedLifetime(container) {}
         #expect(s.line == "2 sessions, 7 sets, 8.0 h average sleep. Do more 6 days, rest 1.")
     }
 }
