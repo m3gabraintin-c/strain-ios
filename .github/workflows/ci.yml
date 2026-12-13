@@ -28,3 +28,34 @@ jobs:
       - run: swift --version
       - run: swift test
         working-directory: Packages/StrainCore
+
+  app:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - run: xcodebuild -version
+      - name: Pick an iPhone simulator on the newest iOS runtime
+        id: sim
+        run: |
+          sim=$(xcrun simctl list devices available --json | jq -r '
+            [.devices | to_entries[]
+              | select(.key | test("SimRuntime\\.iOS-"))
+              | {v: (.key | capture("iOS-(?<v>[0-9-]+)$").v | split("-") | map(tonumber)), d: .value[]}
+              | select(.d.name | startswith("iPhone"))]
+            | sort_by(.v) | last | .d | "\(.udid) \(.name)"')
+          udid=${sim%% *}
+          if [ -z "$udid" ] || [ "$udid" = "null" ]; then
+            xcrun simctl list devices available
+            echo "No iPhone simulator found" >&2
+            exit 1
+          fi
+          echo "Using simulator: $sim"
+          echo "udid=$udid" >> "$GITHUB_OUTPUT"
+      # Simulator builds sign locally, so no Team ID or Local.xcconfig is needed.
+      - name: Build app and run StrainTests
+        run: |
+          xcodebuild test \
+            -project Strain.xcodeproj \
+            -scheme Strain \
+            -destination "id=${{ steps.sim.outputs.udid }}"
