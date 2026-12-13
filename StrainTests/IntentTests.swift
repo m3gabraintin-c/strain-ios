@@ -14,8 +14,13 @@ struct IntentTests {
     }()
     private let morning = Date(timeIntervalSince1970: 1_800_000_000)   // 2027-01-15 08:00 UTC
 
+    // A context doesn't keep its container alive, so each test (a fresh struct) holds it here.
+    private let container: ModelContainer
+
+    init() throws { container = try Store.container(inMemory: true) }
+
     private func store() throws -> (ModelContext, Exercise, Exercise) {
-        let ctx = try Store.container(inMemory: true).mainContext
+        let ctx = container.mainContext
         let curls = Exercise(name: "Bicep curls", kind: .weighted, perArm: true)
         let pushups = Exercise(name: "Push-ups", kind: .bodyweight)
         ctx.insert(curls); ctx.insert(pushups)
