@@ -2,6 +2,12 @@
 
 What changed in each release of Strain, for both the iPhone app and the web version.
 
+## Unreleased
+
+### Added
+
+- **Sunday summary** (iPhone, off by default): turn it on in Settings > Weekly summary for a notification at 6 PM every Sunday with the week in one line: sessions, sets, average sleep and how many days were do more, keep steady or do less. Tapping it opens a This week screen with the same numbers, also reachable from Settings.
+
 ## v1.1 (2026-12-12)
 
 Everything since v1.0.
