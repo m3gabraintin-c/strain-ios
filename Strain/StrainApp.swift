@@ -28,6 +28,7 @@ struct StrainApp: App {
 struct RootView: View {
     @Environment(HealthModel.self) private var health
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.modelContext) private var context
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage(Prefs.sampleData) private var sampleData = false
     @AppStorage(Prefs.didWelcome) private var didWelcome = false
@@ -60,6 +61,8 @@ struct RootView: View {
         .onChange(of: scenePhase, initial: true) { _, phase in
             // Wait for the welcome, so the Health permission sheet doesn't appear on top of it.
             if phase == .active, didWelcome { Task { await health.refresh(useSampleData: sampleData) } }
+            // Failures show up as the stale warning in Settings > Automatic backup.
+            if phase == .active { try? AutoBackup.run(context: context) }
         }
         .onChange(of: sampleData) { _, on in
             Task { await health.refresh(useSampleData: on) }

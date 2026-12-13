@@ -15,6 +15,9 @@ struct SettingsView: View {
     @State private var confirmRestore = false
     @State private var importing = false
     @State private var message: String?
+    @State private var pickingFolder = false
+    @AppStorage(AutoBackup.lastKey) private var autoLast = 0.0
+    @AppStorage(AutoBackup.bookmarkKey) private var autoBookmark: Data?
 
     var body: some View {
         NavigationStack {
@@ -59,6 +62,7 @@ struct SettingsView: View {
                 } footer: {
                     Text("Files are saved where you choose in the Files app. Back up before deleting or reinstalling the app: deleting it erases your log.")
                 }
+                autoBackupSection
                 #if DEBUG && targetEnvironment(simulator)
                 Section {
                     Toggle("Use sample data", isOn: $sampleData)
@@ -104,6 +108,43 @@ struct SettingsView: View {
                 Button("OK") {}
             } message: { Text(message ?? "") }
         }
+    }
+
+    private var autoBackupSection: some View {
+        let last = autoLast > 0 ? Date(timeIntervalSinceReferenceDate: autoLast) : nil
+        return Section {
+            if autoBookmark != nil {
+                LabeledContent("Folder", value: AutoBackup.folderName() ?? "Unavailable")
+                LabeledContent("Last backup", value: last?.formatted(date: .abbreviated, time: .shortened) ?? "Never")
+                if AutoBackup.isStale(last: last, now: .now) {
+                    Label("No automatic backup in over \(Int(AutoBackup.staleDays)) days. Open Strain on a Sunday, or back up now.",
+                          systemImage: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.orange)
+                }
+                Button("Back up now", systemImage: "arrow.clockwise") { runAutoBackup() }
+                Button("Change folder", systemImage: "folder") { pickingFolder = true }
+                Button("Turn off weekly backup", role: .destructive) { AutoBackup.turnOff() }
+            } else {
+                Button("Choose folder for weekly backup", systemImage: "folder.badge.plus") { pickingFolder = true }
+            }
+        } header: {
+            Text("Automatic backup")
+        } footer: {
+            Text("Every Sunday, the first time you open Strain, a full JSON backup is saved to this folder. The newest \(AutoBackup.keep) are kept; older automatic backups are deleted. Restore one with \"Restore from backup\".")
+        }
+        // A separate view from the restore importer: two file importers on one view clash.
+        .fileImporter(isPresented: $pickingFolder, allowedContentTypes: [.folder]) { result in
+            do {
+                try AutoBackup.setFolder(result.get())
+                runAutoBackup()
+            } catch {
+                message = "Couldn't use that folder: \(error.localizedDescription)"
+            }
+        }
+    }
+
+    private func runAutoBackup() {
+        do { try AutoBackup.run(context: context, force: true) } catch { message = "Backup failed: \(error.localizedDescription)" }
     }
 
     private func export(json: Bool) {

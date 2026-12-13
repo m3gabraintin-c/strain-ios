@@ -236,6 +236,50 @@ struct LogStoreTests {
         #expect(input.applied(to: [:])[day]?.feel == 100)
     }
 
+    @Test func autoBackupKeepsTheNewestEight() {
+        let days = (1...10).map { String(format: "Strain-AutoBackup-2026-11-%02d.json", $0) }
+        let other = ["Strain-Backup-2026-01-01.json", "notes.txt", "Strain-AutoBackup-2026-01-01.csv"]
+        #expect(AutoBackup.filesToDelete((days + other).shuffled()) == [days[1], days[0]])
+        #expect(AutoBackup.filesToDelete(Array(days.prefix(8))).isEmpty)
+    }
+
+    @Test func autoBackupRunsOnSundaysAndWarnsAfterTwoWeeks() throws {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "UTC")!
+        let sunday = try #require(cal.date(fromKey: "2026-12-13")), monday = sunday.addingTimeInterval(86_400)
+        #expect(AutoBackup.isDue(last: nil, now: sunday, calendar: cal))
+        #expect(AutoBackup.isDue(last: sunday.addingTimeInterval(-7 * 86_400), now: sunday, calendar: cal))
+        #expect(!AutoBackup.isDue(last: sunday.addingTimeInterval(60), now: sunday.addingTimeInterval(3600), calendar: cal))
+        #expect(!AutoBackup.isDue(last: nil, now: monday, calendar: cal))
+        #expect(AutoBackup.isStale(last: nil, now: sunday))
+        #expect(!AutoBackup.isStale(last: sunday.addingTimeInterval(-14 * 86_400), now: sunday))
+        #expect(AutoBackup.isStale(last: sunday.addingTimeInterval(-15 * 86_400), now: sunday))
+    }
+
+    @Test func automaticBackupFileRestores() throws {
+        let folder = URL.temporaryDirectory.appending(path: "strain-auto-\(UUID())")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let source = try Store.container(inMemory: true)
+        _ = populate(source.mainContext)
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "UTC")!
+        let start = try #require(cal.date(fromKey: "2026-01-04"))
+        var newest: URL?
+        for week in 0..<10 {
+            let now = start.addingTimeInterval(Double(week) * 7 * 86_400)
+            newest = try AutoBackup.write(Backup.make(from: source.mainContext, sleepTargetHours: 7.5, now: now).encoded(),
+                                          to: folder, now: now, calendar: cal)
+        }
+        #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path(percentEncoded: false)).count == 8)
+
+        let target = try Store.container(inMemory: true)
+        let backup = try Backup.decode(Data(contentsOf: try #require(newest)))
+        #expect(try backup.restore(into: target.mainContext) == 5)
+        #expect(backup.sleepTargetHours == 7.5)
+        #expect(try target.mainContext.fetchCount(FetchDescriptor<ExerciseSet>()) == 2)
+    }
+
     @Test func weightUnitsConvertBothWays() {
         #expect(WeightUnit.lb.text(20) == "44.1 lb")
         #expect(abs(WeightUnit.lb.kg(WeightUnit.lb.value(12.5)) - 12.5) < 1e-9)
