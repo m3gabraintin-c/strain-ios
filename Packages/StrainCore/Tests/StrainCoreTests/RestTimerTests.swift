@@ -54,13 +54,15 @@ private func at(_ s: Double) -> Date { t0.addingTimeInterval(s) }
 
 @Test func clearIfEndedOnlyClearsFinishedRest() {
     var timer = RestTimer()
-    #expect(!timer.clearIfEnded(at: t0))
+    let clearedWhenStopped = timer.clearIfEnded(at: t0)
+    #expect(!clearedWhenStopped)
     timer.start(seconds: 60, now: t0)
-    #expect(!timer.clearIfEnded(at: at(59)))           // came back with rest still running: keep it
-    #expect(timer.isRunning)
-    #expect(timer.clearIfEnded(at: at(300)))           // ran out while in the background
-    #expect(!timer.isRunning)
-    #expect(!timer.clearIfEnded(at: at(301)))
+    let clearedEarly = timer.clearIfEnded(at: at(59))  // came back with rest still running: keep it
+    #expect(!clearedEarly && timer.isRunning)
+    let clearedLate = timer.clearIfEnded(at: at(300))  // ran out while in the background
+    #expect(clearedLate && !timer.isRunning)
+    let clearedAgain = timer.clearIfEnded(at: at(301))
+    #expect(!clearedAgain)
 }
 
 @Test func clockAndDurationText() {
