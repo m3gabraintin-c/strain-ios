@@ -2,6 +2,16 @@
 
 What changed in each release of Strain, for both the iPhone app and the web version.
 
+## Unreleased
+
+### Added
+
+- **Siri and Shortcuts**: "Log a set" (exercise, reps, weight, optional note), "Start a session" and "Get today's call". They work as soon as the app is installed, for example "Hey Siri, log a set in Strain". Logging from Siri uses the same checks as the Add set button (0 to 1,000 reps, 0 to 1,000 kg, no archived exercises) and also announces personal bests. Weight is in your chosen unit; leave it out to reuse your last weight for that exercise.
+
+### Changed
+
+- The Log screen now says why a set wasn't added (for example a weight over 1,000 kg) instead of saving it.
+
 ## v1.1 (2026-12-12)
 
 Everything since v1.0.

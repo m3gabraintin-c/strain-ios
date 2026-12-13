@@ -9,6 +9,7 @@ A personal iPhone app that reads your Apple Health data, logs strength sets, and
 - Logs strength exercises (sets, reps, kg or lb, sessions with duration and effort). Deleting a set can be undone.
 - Shows the reasoning in plain words ("42% more than usual"), with a "Show as table" option under charts and a "How this works" screen with every formula.
 - **Food tab**: a calorie tracker. Asks your weight and height once (kg with cm, or lb with feet and inches, following the weights setting; change them in Food settings), then a Today view with energy left, protein, carbs and fat, four meals, exercise and a weigh-in; History (a month calendar) and Progress (smoothed weight trend, change per week, BMI, this week's averages, logging streak). Search 1,588 foods from the bundled Australian Food Composition Database by portion or gram, quick add a number, save your own foods from labels (kcal or kJ), and scan barcodes: the camera matches only barcodes saved on your own foods, nothing is looked up online. Targets start as a labelled placeholder (2,000 kcal) until you type your own.
+- **Siri and Shortcuts**: "Log a set in Strain", "Start a session in Strain" and "Get today's call from Strain" work with Siri straight after installing, and the same three actions are in the Shortcuts app for your own automations. Weights are in your chosen unit. "Get today's call" needs the phone unlocked to read Apple Health; when it's locked it answers from your check-in alone.
 - Accessible: follows the iPhone's text size, VoiceOver labels, never uses colour alone, respects Reduce Motion.
 
 The recommendation is a set of adjustable training heuristics, **not medical advice**.
@@ -129,7 +130,8 @@ Rules that protect your log:
 |---|---|
 | `Packages/StrainCore` | Pure Swift: recommendation engine, sleep merging, progress maths, and their unit tests. No UI or HealthKit. |
 | `Strain/Health` | HealthKit reading (statistics queries per day) and the simulator-only sample data. |
-| `Strain/Log` | SwiftData models (including the daily `CheckIn`), logging screen, backup, restore and CSV export. |
+| `Strain/Log` | SwiftData models (including the daily `CheckIn`), logging screen, set rules and logging shared with Siri (`SetLogging.swift`), backup, restore and CSV export. |
+| `Strain/Intents` | Siri and Shortcuts actions (App Intents): Log a set, Start a session, Get today's call. |
 | `Strain/Shared` | Design system, detail screens, units (`Units.swift`), undo (`Undo.swift`), first-run welcome (`WelcomeView.swift`). |
 | `Strain/Localizable.xcstrings` | String catalog. Xcode fills it with the app's text when you build, ready for translations. The recommendation sentences come from StrainCore and are English only for now. |
 | `Strain/Food` | The Food tab: models (`FoodModels.swift`), screens, add and scan sheets, backup (`FoodBackup.swift`) and the food database `Foods.json`. |
@@ -140,7 +142,7 @@ Rules that protect your log:
 | `scripts`, `.githooks` | `install-on-phone.sh` reinstalls the app over Wi-Fi; `build-foods.py` rebuilds `docs/foods.json` and `Strain/Food/Foods.json` from the FSANZ spreadsheets saved in `.tmp/fsanz` (`python3 -I scripts/build-foods.py`, standard library only); the `post-commit` hook runs it after app changes. |
 | `web-tests` | Node tests for the web version. `golden/` is a Swift tool that runs StrainCore on generated synthetic cases so the JavaScript port can be compared with it. |
 
-Built only with SwiftUI, SwiftData, Swift Charts and HealthKit. No third-party packages.
+Built only with SwiftUI, SwiftData, Swift Charts, HealthKit and App Intents. No third-party packages.
 
 ## Never commit
 
