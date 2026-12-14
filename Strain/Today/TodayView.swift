@@ -1,6 +1,7 @@
 import SwiftData
 import SwiftUI
 import StrainCore
+import WidgetKit
 
 struct TodayView: View {
     @Environment(HealthModel.self) private var health
@@ -58,6 +59,10 @@ struct TodayView: View {
                 .buttonStyle(.plain)
             }
             .navigationTitle("Today")
+            .onChange(of: widgetSnapshot, initial: true) { _, s in
+                // Hand today's call to the widget; reload only when it changed.
+                if let s, TodayWidgetStore().write(s) { WidgetCenter.shared.reloadAllTimelines() }
+            }
             .refreshable { await health.refresh(useSampleData: sampleData) }
             .sheet(isPresented: $checkingIn) { CheckInView(day: .now) }
             .sheet(item: $detail) { d in
@@ -77,6 +82,13 @@ struct TodayView: View {
     private var snapshot: HealthSnapshot? {
         guard let s = health.snapshot ?? (health.isLoading ? nil : .empty) else { return nil }
         return strength.applied(to: s)
+    }
+
+    /// Today's call for the home and lock screen widget; nil while Health is still loading.
+    private var widgetSnapshot: TodayWidgetSnapshot? {
+        guard let snapshot else { return nil }
+        return TodayWidgetSnapshot(assessment: assess(snapshot), day: calendar.dayKey(),
+                                   isSample: snapshot.isSample)
     }
 
     private func open<Label: View>(_ d: TodayDetail, @ViewBuilder _ label: () -> Label) -> some View {
