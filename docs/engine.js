@@ -385,3 +385,29 @@ export function loggingStreak(loggedDays, today) {
   while (loggedDays.has(k)) { n++; k = shiftKey(k, -1); }
   return n;
 }
+
+// ============================================================ Routines (RoutinePlan.swift)
+// Today's run through a routine: its own order and skipped exercises, so changes mid-session never touch
+// the saved routine. Kept in prefs for one day, not in the log or backups. Functions return new plans.
+
+/** Starts from the routine's order, keeping only exercises in `available` (a Set of ids), once each. */
+export function startPlan(routineID, day, exerciseIDs, available) {
+  const seen = new Set();
+  return { routineID, day, order: exerciseIDs.filter(id => available.has(id) && !seen.has(id) && seen.add(id)), skipped: [] };
+}
+export const planRemaining = p => p.order.filter(id => !p.skipped.includes(id));
+export const planSkip = (p, id) => (p.order.includes(id) && !p.skipped.includes(id) ? { ...p, skipped: [...p.skipped, id] } : p);
+export const planRestore = (p, id) => ({ ...p, skipped: p.skipped.filter(x => x !== id) });
+/** Moves one exercise up (-1) or down (+1) among those still on the plan; null at either end. */
+export function planMove(p, id, step) {
+  const list = planRemaining(p), i = list.indexOf(id), j = i + step;
+  if (i < 0 || j < 0 || j >= list.length) return null;
+  const order = [...p.order], a = order.indexOf(id), b = order.indexOf(list[j]);
+  [order[a], order[b]] = [order[b], order[a]];
+  return { ...p, order };
+}
+/** The first exercise with no sets today after `current`, wrapping round; null when all are done. done: Set of ids. */
+export function planNext(p, current, done) {
+  const list = planRemaining(p), i = list.indexOf(current), start = i < 0 ? 0 : i + 1;
+  return [...list.slice(start), ...list.slice(0, start)].find(id => !done.has(id) && id !== current) ?? null;
+}

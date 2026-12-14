@@ -4,10 +4,13 @@ import StrainCore
 
 struct LogView: View {
     @Environment(\.modelContext) private var context
+    @Environment(\.scenePhase) private var scenePhase
     @Query(filter: #Predicate<Exercise> { !$0.isArchived }, sort: \Exercise.createdAt) private var exercises: [Exercise]
     @Query(sort: \TrainingSession.date, order: .reverse) private var sessions: [TrainingSession]
     @Query(sort: \Routine.createdAt) private var routines: [Routine]
     @AppStorage(Prefs.activeRoutine) private var activeRoutineID = ""
+    @AppStorage(Prefs.routinePlan) private var planText = ""
+    @State private var editingPlan = false
     @AppStorage(Prefs.restSeconds) private var restSeconds = 90
     @State private var restEnd: Date?
     @State private var restTask: Task<Void, Never>?
@@ -25,10 +28,23 @@ struct LogView: View {
     private var calendar: Calendar { .autoupdatingCurrent }
     private var selected: Exercise? { exercises.first { $0.id == selectedID } }
     private var routine: Routine? { routines.first { $0.id.uuidString == activeRoutineID } }
-    /// The routine's exercises in its order, or every active exercise.
+    /// Today's order and skips for the active routine; nil on another day or with no routine.
+    private var plan: RoutinePlan? {
+        guard let routine, let p = RoutinePlan.decode(planText), p.routineID == routine.id, p.isCurrent(on: calendar.dayKey()) else { return nil }
+        return p
+    }
+    /// Today's plan, else the routine's exercises in its order, else every active exercise.
     private var shown: [Exercise] {
         guard let routine else { return exercises }
-        return routine.exerciseIDs.compactMap { id in exercises.first { $0.id == id } }
+        let ids = plan?.remaining ?? routine.exerciseIDs
+        return ids.compactMap { id in exercises.first { $0.id == id } }
+    }
+    private var doneToday: Set<UUID> { Set(todaySession?.sets.compactMap { $0.exercise?.id } ?? []) }
+    /// Picking a routine starts today's plan for it; "All exercises" ends it.
+    private var routineChoice: Binding<String> {
+        Binding(get: { activeRoutineID }, set: { id in
+            if let r = routines.first(where: { $0.id.uuidString == id }) { start(r) } else { endRoutine() }
+        })
     }
     private func setsToday(_ ex: Exercise) -> Int { todaySession?.sets.filter { $0.exercise?.id == ex.id }.count ?? 0 }
     private var todaySession: TrainingSession? { sessions.first { calendar.isDateInToday($0.date) } }
@@ -36,6 +52,25 @@ struct LogView: View {
     var body: some View {
         NavigationStack {
             List {
+                if routine == nil, !routines.isEmpty, !exercises.isEmpty {
+                    Section {
+                        ForEach(routines) { r in
+                            let count = r.exerciseIDs.filter { id in exercises.contains { $0.id == id } }.count
+                            Button { start(r) } label: {
+                                LabeledContent {
+                                    Text(count == 1 ? "1 exercise" : "\(count) exercises")
+                                } label: {
+                                    Label("Start \(r.name)", systemImage: "play.fill").foregroundStyle(Theme.strength)
+                                }
+                            }
+                            .disabled(count == 0)
+                        }
+                    } header: {
+                        Text("Start a routine")
+                    } footer: {
+                        Text("Weights pre-fill from the last time you did each exercise.")
+                    }
+                }
                 Section {
                     if exercises.isEmpty {
                         Text("No active exercises. Add one in Settings.")
@@ -55,6 +90,13 @@ struct LogView: View {
                                     }
                                     .buttonStyle(.plain)
                                     .accessibilityAddTraits(on ? .isSelected : [])
+                                    .contextMenu {
+                                        if plan != nil {
+                                            Button("Move earlier", systemImage: "arrow.left") { updatePlan { _ = $0.move(ex.id, by: -1) } }
+                                            Button("Move later", systemImage: "arrow.right") { updatePlan { _ = $0.move(ex.id, by: 1) } }
+                                            Button("Skip today", systemImage: "forward") { skip(ex.id) }
+                                        }
+                                    }
                                 }
                             }
                             .padding(.vertical, 4)
@@ -65,13 +107,17 @@ struct LogView: View {
                             HStack {
                                 Text("\(done) of \(shown.count) exercises done today").font(.subheadline).foregroundStyle(.secondary)
                                 Spacer()
-                                if let i = shown.firstIndex(where: { $0.id == selectedID }), i + 1 < shown.count {
-                                    Button("Next: \(shown[i + 1].name)") { selectedID = shown[i + 1].id }
+                                if let next = nextExercise {
+                                    Button("Next: \(next.name)") { selectedID = next.id }
                                         .font(.subheadline.weight(.semibold))
                                 }
                             }
                             .accessibilityElement(children: .contain)
                             .accessibilityLabel("Routine \(routine.name)")
+                            if plan != nil {
+                                Button("Reorder or skip for today", systemImage: "arrow.up.arrow.down") { editingPlan = true }
+                                    .font(.subheadline)
+                            }
                         }
                     }
                 } header: {
@@ -79,7 +125,7 @@ struct LogView: View {
                         Text("Exercise")
                         Spacer()
                         Menu {
-                            Picker("Routine", selection: $activeRoutineID) {
+                            Picker("Routine", selection: routineChoice) {
                                 Text("All exercises").tag("")
                                 ForEach(routines) { Text($0.name).tag($0.id.uuidString) }
                             }
@@ -127,7 +173,16 @@ struct LogView: View {
             .safeAreaInset(edge: .bottom) { entryButtons }
             .onAppear { if selectedID == nil || !shown.contains(where: { $0.id == selectedID }) { selectedID = shown.first?.id; prefill() } }
             .onChange(of: selectedID) { prefill() }
-            .onChange(of: activeRoutineID) { selectedID = shown.first?.id }
+            .onAppear(perform: endStaleRoutine)
+            .onChange(of: scenePhase) { if scenePhase == .active { endStaleRoutine() } }
+            .sheet(isPresented: $editingPlan) {
+                if let p = plan, let routine {
+                    RoutinePlanSheet(plan: Binding(get: { plan ?? p }, set: { planText = $0.encoded }),
+                                     routineName: routine.name,
+                                     setsToday: { id in todaySession?.sets.filter { $0.exercise?.id == id }.count ?? 0 },
+                                     onEnd: endRoutine)
+                }
+            }
             .sensoryFeedback(.success, trigger: restFinished)
             .sensoryFeedback(.success, trigger: bestCount)
             .sheet(isPresented: $editingRoutines) { NavigationStack { RoutinesView().toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { editingRoutines = false } } } } }
@@ -188,6 +243,46 @@ struct LogView: View {
             .background(.bar)
             .animation(.snappy, value: personalBest)
         }
+    }
+
+    /// A routine picked on an earlier day (or before plans existed) ends, so today starts with the Start buttons.
+    private func endStaleRoutine() {
+        if routine != nil, plan == nil { endRoutine() }
+    }
+
+    /// One tap: today's plan from the routine's order, first exercise selected and pre-filled from its last set.
+    private func start(_ r: Routine) {
+        let p = RoutinePlan.start(r, active: exercises, on: calendar.dayKey())
+        planText = p.encoded
+        activeRoutineID = r.id.uuidString
+        selectedID = p.next(after: nil, done: doneToday) ?? p.remaining.first
+        prefill()
+    }
+
+    private func endRoutine() {
+        planText = ""
+        activeRoutineID = ""
+        if selected == nil { selectedID = exercises.first?.id }
+    }
+
+    private func updatePlan(_ change: (inout RoutinePlan) -> Void) {
+        guard var p = plan else { return }
+        change(&p)
+        planText = p.encoded
+    }
+
+    private func skip(_ id: UUID) {
+        updatePlan { $0.skip(id) }
+        if selectedID == id { selectedID = shown.first { !doneToday.contains($0.id) }?.id ?? shown.first?.id }
+    }
+
+    /// With a plan: the next exercise with no sets yet. Without: the one after the selected one.
+    private var nextExercise: Exercise? {
+        if let plan {
+            return plan.next(after: selectedID, done: doneToday).flatMap { id in exercises.first { $0.id == id } }
+        }
+        guard let i = shown.firstIndex(where: { $0.id == selectedID }), i + 1 < shown.count else { return nil }
+        return shown[i + 1]
     }
 
     private func restText(_ s: Int) -> String { s < 60 ? "\(s) s" : s % 60 == 0 ? "\(s / 60) min" : "\(s / 60) min \(s % 60) s" }

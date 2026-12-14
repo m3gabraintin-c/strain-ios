@@ -11,6 +11,8 @@ enum Prefs {
     /// Seconds of rest counted down after each set; 0 turns the timer off.
     static let restSeconds = "restSeconds"
     static let activeRoutine = "activeRoutine"
+    /// Today's order and skipped exercises for the active routine (RoutinePlan as JSON).
+    static let routinePlan = "routinePlan"
 }
 
 extension String { var capitalizedFirst: String { prefix(1).uppercased() + dropFirst() } }

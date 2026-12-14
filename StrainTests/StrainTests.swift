@@ -242,3 +242,38 @@ struct LogStoreTests {
         #expect(WeightUnit.kg.text(12.5) == "12.5 kg")
     }
 }
+
+/// Starting a session from a routine (Log screen) and changing it for today only.
+@MainActor
+struct RoutineSessionTests {
+    @Test func startingFromARoutineKeepsItsOrderAndPrefillsLastWeights() throws {
+        let ctx = try Store.container(inMemory: true).mainContext
+        let squat = Exercise(name: "Test squat", kind: .weighted)
+        let row = Exercise(name: "Test row", kind: .weighted)
+        let old = Exercise(name: "Test old press", kind: .weighted, isArchived: true)
+        let dips = Exercise(name: "Test dips", kind: .bodyweight)
+        let session = TrainingSession(date: Date(timeIntervalSince1970: 1_700_000_000))
+        for x in [squat, row, old, dips] { ctx.insert(x) }
+        ctx.insert(session)
+        ctx.insert(ExerciseSet(reps: 5, weightKg: 80, createdAt: Date(timeIntervalSince1970: 1_700_000_000), exercise: squat, session: session))
+        ctx.insert(ExerciseSet(reps: 5, weightKg: 85, createdAt: Date(timeIntervalSince1970: 1_700_000_600), exercise: squat, session: session))
+        let routine = Routine(name: "Test legs", exerciseIDs: [squat.id, old.id, row.id, dips.id])
+        ctx.insert(routine)
+        try ctx.save()
+
+        let active = try ctx.fetch(FetchDescriptor<Exercise>(predicate: #Predicate { !$0.isArchived }))
+        var plan = RoutinePlan.start(routine, active: active, on: "2026-12-14")
+        #expect(plan.remaining == [squat.id, row.id, dips.id])    // archived press left out, order kept
+        #expect(plan.next(after: nil, done: []) == squat.id)
+        #expect(squat.lastSet?.weightKg == 85 && squat.lastSet?.reps == 5)   // what the Log screen pre-fills
+        #expect(row.lastSet == nil)
+
+        // Mid-session changes stay in today's plan and survive the preferences round trip.
+        plan.skip(row.id)
+        plan.move(dips.id, by: -1)
+        let restored = try #require(RoutinePlan.decode(plan.encoded))
+        #expect(restored.remaining == [dips.id, squat.id] && restored.skipped == [row.id])
+        #expect(!restored.isCurrent(on: "2026-12-15"))
+        #expect(routine.exerciseIDs == [squat.id, old.id, row.id, dips.id])
+    }
+}

@@ -30,10 +30,28 @@ function restBar() {
     h("button", { class: "btn", type: "button", onclick: () => { restUntil = 0; clearInterval(restTick.timer); refresh(); } }, "Skip"));
 }
 
+/** Today's order and skips for the active routine (RoutinePlan), or null on another day or with no routine. */
+const currentPlan = () => {
+  const p = prefs.routinePlan;
+  return p && p.routineID === prefs.activeRoutine && p.day === E.dayKey() && routineById(p.routineID) ? p : null;
+};
+/** One tap: today's plan from the routine's order, first exercise selected and pre-filled from its last set. */
+function startRoutine(r) {
+  const done = new Set((todaySession()?.sets ?? []).map(x => x.exerciseID));
+  const p = E.startPlan(r.id, E.dayKey(), r.exerciseIDs, new Set(db.exercises.filter(e => !e.isArchived).map(e => e.id)));
+  prefs.activeRoutine = r.id; prefs.routinePlan = p;
+  selected = E.planNext(p, null, done) ?? E.planRemaining(p)[0] ?? null; logReps = logWeight = null;
+  save(); refresh();
+}
+function endRoutine() { prefs.activeRoutine = null; prefs.routinePlan = null; logReps = logWeight = null; save(); refresh(); }
+function updatePlan(p) { if (p) { prefs.routinePlan = p; save(); } refresh(); }
+
 export function renderLog() {
-  const routine = routineById(prefs.activeRoutine);
+  // A routine picked on an earlier day (or before plans existed) ends, so today starts with the Start buttons.
+  if (prefs.activeRoutine && !currentPlan()) { prefs.activeRoutine = null; prefs.routinePlan = null; save(); }
+  const routine = routineById(prefs.activeRoutine), plan = currentPlan();
   const all = db.exercises.filter(e => !e.isArchived);
-  const active = routine ? routine.exerciseIDs.map(exById).filter(e => e && !e.isArchived) : all;
+  const active = routine ? (plan ? E.planRemaining(plan) : routine.exerciseIDs).map(exById).filter(e => e && !e.isArchived) : all;
   if (!exById(selected) || exById(selected).isArchived) { selected = active[0]?.id ?? null; logReps = logWeight = null; }
   const ex = exById(selected), last = ex && lastSetOf(ex.id);
   if (logReps == null) { logReps = last?.reps ?? 10; logWeight = last?.weightKg ?? 0; }   // logWeight is kg
@@ -52,14 +70,22 @@ export function renderLog() {
   };
   const doneToday = new Set((session?.sets ?? []).map(x => x.exerciseID));
   const countToday = id => (session?.sets ?? []).filter(x => x.exerciseID === id).length;
-  const next = routine && active.find(e => !doneToday.has(e.id) && e.id !== selected);
+  const next = plan && exById(E.planNext(plan, selected, doneToday));
   return [
+    !routine && db.routines.length > 0 && all.length > 0 && card(
+      h("h3", null, "Start a routine"),
+      h("div", { class: "list" }, db.routines.map(r => {
+        const n = r.exerciseIDs.filter(id => all.some(e => e.id === id)).length;
+        return h("button", { class: "item", type: "button", disabled: n === 0, onclick: () => startRoutine(r) },
+          h("span", { class: "grow" }, h("b", null, `▶ Start ${r.name}`), h("small", null, n === 1 ? "1 exercise" : `${n} exercises`)));
+      })),
+      caption("Weights pre-fill from the last time you did each exercise.")),
     card(
       h("div", { class: "row", style: "justify-content:space-between" }, h("h3", null, "Exercise"),
         h("label", { class: "row", style: "gap:6px" }, h("small", null, "Routine"),
           h("select", { "aria-label": "Routine", onchange: e => {
             if (e.target.value === "edit") { e.target.value = prefs.activeRoutine ?? ""; openSheet("Routines", routinesSheet); return; }
-            prefs.activeRoutine = e.target.value || null; selected = null; logReps = logWeight = null; save(); refresh(); } },
+            const r = routineById(e.target.value); if (r) startRoutine(r); else endRoutine(); } },
             h("option", { value: "", selected: !routine }, "All exercises"),
             db.routines.map(r => h("option", { value: r.id, selected: r === routine }, r.name)),
             h("option", { value: "edit" }, "Edit routines…")))),
@@ -71,6 +97,7 @@ export function renderLog() {
       routine && active.length > 0 && h("div", { class: "row", style: "justify-content:space-between" },
         caption(`${active.filter(e => doneToday.has(e.id)).length} of ${active.length} exercises done today`),
         next && h("button", { class: "link strong", type: "button", onclick: () => { selected = next.id; logReps = logWeight = null; refresh(); } }, `Next: ${next.name}`)),
+      plan && h("button", { class: "link", type: "button", onclick: () => openSheet(routine.name, planSheet) }, "⇅ Reorder or skip for today"),
       ex && [
         h("label", { class: "field" }, "Reps", stepper("reps", logReps, 1, 0, 1000, "reps")),
         h("label", { class: "field" }, `${ex.kind === "bodyweight" ? "Added weight" : ex.perArm ? "Weight per arm" : "Weight"} (${unit()})`,
@@ -152,6 +179,27 @@ function pastSessions() {
     h("span", { class: "chev", "aria-hidden": "true" }, "›")))));
 }
 
+/** Reorder or skip exercises for today only; the saved routine stays as it is (RoutinePlanSheet in RoutineSession.swift). */
+function planSheet() {
+  const p = currentPlan();
+  if (!p) return caption("This routine has ended.");
+  const list = E.planRemaining(p), redraw = next => { updatePlan(next); replaceSheet(planSheet); };
+  const sets = id => (todaySession()?.sets ?? []).filter(x => x.exerciseID === id).length;
+  return [
+    h("h3", null, "Today's order"),
+    h("div", { class: "list" }, list.map((id, i) => { const name = exById(id)?.name ?? "Exercise"; return h("div", { class: "item", style: "cursor:default" },
+      h("span", { class: "grow" }, h("span", null, name), sets(id) > 0 && h("small", null, sets(id) === 1 ? "1 set today" : `${sets(id)} sets today`)),
+      h("button", { class: "btn round", type: "button", "aria-label": `Move ${name} up`, disabled: i === 0, onclick: () => redraw(E.planMove(p, id, -1)) }, "↑"),
+      h("button", { class: "btn round", type: "button", "aria-label": `Move ${name} down`, disabled: i === list.length - 1, onclick: () => redraw(E.planMove(p, id, 1)) }, "↓"),
+      h("button", { class: "btn", type: "button", "aria-label": `Skip ${name} today`, onclick: () => { if (selected === id) { selected = null; logReps = logWeight = null; } redraw(E.planSkip(p, id)); } }, "Skip")); })),
+    caption("Changes apply to today only. Edit the routine in Settings → Routines to change it for good."),
+    p.skipped.length > 0 && [h("h3", null, "Skipped today"), h("div", { class: "list" }, p.skipped.map(id =>
+      h("button", { class: "item", type: "button", onclick: () => redraw(E.planRestore(p, id)) }, h("span", { class: "grow" }, `↺ Add back ${exById(id)?.name ?? "exercise"}`))))],
+    h("button", { class: "btn destructive wide", type: "button", onclick: () => { popSheet(); endRoutine(); } }, "End routine"),
+    caption("Sets you've logged stay in today's session."),
+  ];
+}
+
 /** Saved lists of exercises (RoutinesView.swift). */
 export function routinesSheet() {
   return [
@@ -183,7 +231,7 @@ function routineEditor(id) {
     h("div", { class: "row" },
       r && h("button", { class: "btn", type: "button", style: "flex:1", onclick: () => {
         const i = db.routines.indexOf(r); db.routines.splice(i, 1);
-        if (prefs.activeRoutine === r.id) prefs.activeRoutine = null;
+        if (prefs.activeRoutine === r.id) { prefs.activeRoutine = null; prefs.routinePlan = null; }
         routineDraft = null; popSheet(); changed();
         undoable(`Deleted ${r.name}.`, () => db.routines.splice(i, 0, r));
       } }, "Delete"),
