@@ -14,5 +14,8 @@
 			</array>
 		</dict>
 	</array>
+	<!-- Shared with the Today widget, which reads today's call from this App Group. -->
+	<key>StrainAppGroup</key>
+	<string>group.$(STRAIN_BUNDLE_ID)</string>
 </dict>
 </plist>
