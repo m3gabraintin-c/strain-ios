@@ -108,11 +108,8 @@ struct TodayView: View {
     }
 
     private func assess(_ snapshot: HealthSnapshot) -> Assessment {
-        var load = strength
-        load.feelByDay = [:]; load.typedSleepByDay = [:]   // already applied to the snapshot
-        let days = load.merged(into: snapshot.days, calendar: calendar)
-        return RecommendationEngine(calendar: calendar, sleepTargetHours: sleepTarget)
-            .assess(today: .now, days: days, firstLogDay: strength.firstLogDay, sickOrInjured: isSick.wrappedValue)
+        TodayCall.assess(applied: snapshot, strength: strength, sleepTarget: sleepTarget,
+                         sick: isSick.wrappedValue, calendar: calendar)
     }
 
     @ViewBuilder
