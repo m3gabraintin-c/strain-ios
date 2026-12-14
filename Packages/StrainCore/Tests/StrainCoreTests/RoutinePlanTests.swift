@@ -26,12 +26,13 @@ private func plan() -> RoutinePlan {
 @Test func moveUpAndDownSkipsOverSkippedExercises() {
     var p = plan()
     p.skip(b)
-    #expect(p.move(c, by: -1))
-    #expect(p.remaining == [c, a, d])
-    #expect(!p.move(c, by: -1))
-    #expect(!p.move(d, by: 1))
-    #expect(p.move(c, by: 1))
-    #expect(p.remaining == [a, c, d])
+    // #expect can't call a mutating method, so each move's result is taken first.
+    let up = p.move(c, by: -1)
+    #expect(up && p.remaining == [c, a, d])
+    let pastTop = p.move(c, by: -1), pastBottom = p.move(d, by: 1)
+    #expect(!pastTop && !pastBottom && p.remaining == [c, a, d])
+    let down = p.move(c, by: 1)
+    #expect(down && p.remaining == [a, c, d])
 }
 
 @Test func dragReorderMatchesListOnMove() {
