@@ -247,7 +247,8 @@ struct LogStoreTests {
 @MainActor
 struct RoutineSessionTests {
     @Test func startingFromARoutineKeepsItsOrderAndPrefillsLastWeights() throws {
-        let ctx = try Store.container(inMemory: true).mainContext
+        let container = try Store.container(inMemory: true)   // keep it: a context doesn't retain its container
+        let ctx = container.mainContext
         let squat = Exercise(name: "Test squat", kind: .weighted)
         let row = Exercise(name: "Test row", kind: .weighted)
         let old = Exercise(name: "Test old press", kind: .weighted, isArchived: true)
