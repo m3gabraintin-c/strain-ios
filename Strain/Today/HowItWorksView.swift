@@ -29,6 +29,9 @@ struct HowItWorksView: View {
                 Text("Last 7 days more than 30% above your usual training (load ratio above 1.3): one level easier. More than 50% above: always Do less.")
                 Text("“I'm sick, sore or injured” overrides everything: Rest today.")
             }
+            Section("Weekly summary") {
+                Text("Monday to Sunday. Sessions count when they have at least one set. Average sleep uses only nights with sleep. Each day's call is worked out from that day's data, the same way as Today; days without enough data aren't counted. Only today's sick toggle is kept, so earlier sick days show their usual call.")
+            }
             Section("Privacy") {
                 Text("Strain only reads Apple Health, never writes to it, and has no network code. Your data stays on this phone unless you export a backup.")
             }

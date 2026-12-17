@@ -2,6 +2,17 @@
 
 What changed in each release of Strain, for both the iPhone app and the web version.
 
+## Unreleased
+
+### Added
+
+- **Sunday summary** (iPhone, off by default): turn it on in Settings > Weekly summary for a notification at 6 PM every Sunday with the week in one line: sessions, sets, average sleep and how many days were do more, keep steady or do less. Tapping it opens a This week screen with the same numbers, also reachable from Settings.
+- **Siri and Shortcuts**: "Log a set" (exercise, reps, weight, optional note), "Start a session" and "Get today's call". They work as soon as the app is installed, for example "Hey Siri, log a set in Strain". Logging from Siri uses the same checks as the Add set button (0 to 1,000 reps, 0 to 1,000 kg, no archived exercises) and also announces personal bests. Weight is in your chosen unit; leave it out to reuse your last weight for that exercise.
+
+### Changed
+
+- The Log screen now says why a set wasn't added (for example a weight over 1,000 kg) instead of saving it.
+
 ## v1.1 (2026-12-12)
 
 Everything since v1.0.

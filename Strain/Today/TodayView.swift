@@ -1,6 +1,7 @@
 import SwiftData
 import SwiftUI
 import StrainCore
+import WidgetKit
 
 struct TodayView: View {
     @Environment(HealthModel.self) private var health
@@ -58,6 +59,10 @@ struct TodayView: View {
                 .buttonStyle(.plain)
             }
             .navigationTitle("Today")
+            .onChange(of: widgetSnapshot, initial: true) { _, s in
+                // Hand today's call to the widget; reload only when it changed.
+                if let s, TodayWidgetStore().write(s) { WidgetCenter.shared.reloadAllTimelines() }
+            }
             .refreshable { await health.refresh(useSampleData: sampleData) }
             .sheet(isPresented: $checkingIn) { CheckInView(day: .now) }
             .sheet(item: $detail) { d in
@@ -79,6 +84,13 @@ struct TodayView: View {
         return strength.applied(to: s)
     }
 
+    /// Today's call for the home and lock screen widget; nil while Health is still loading.
+    private var widgetSnapshot: TodayWidgetSnapshot? {
+        guard let snapshot else { return nil }
+        return TodayWidgetSnapshot(assessment: assess(snapshot), day: calendar.dayKey(),
+                                   isSample: snapshot.isSample)
+    }
+
     private func open<Label: View>(_ d: TodayDetail, @ViewBuilder _ label: () -> Label) -> some View {
         Button { detail = d } label: { label() }
             .buttonStyle(CardButtonStyle())
@@ -96,11 +108,8 @@ struct TodayView: View {
     }
 
     private func assess(_ snapshot: HealthSnapshot) -> Assessment {
-        var load = strength
-        load.feelByDay = [:]; load.typedSleepByDay = [:]   // already applied to the snapshot
-        let days = load.merged(into: snapshot.days, calendar: calendar)
-        return RecommendationEngine(calendar: calendar, sleepTargetHours: sleepTarget)
-            .assess(today: .now, days: days, firstLogDay: strength.firstLogDay, sickOrInjured: isSick.wrappedValue)
+        TodayCall.assess(applied: snapshot, strength: strength, sleepTarget: sleepTarget,
+                         sick: isSick.wrappedValue, calendar: calendar)
     }
 
     @ViewBuilder

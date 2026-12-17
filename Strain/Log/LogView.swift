@@ -12,12 +12,13 @@ struct LogView: View {
     @AppStorage(Prefs.routinePlan) private var planText = ""
     @State private var editingPlan = false
     @AppStorage(Prefs.restSeconds) private var restSeconds = 90
-    @State private var restEnd: Date?
+    @State private var rest = RestTimer()
     @State private var restTask: Task<Void, Never>?
     @State private var restFinished = 0
     @State private var personalBest: String?
     @State private var bestCount = 0
     @State private var editingRoutines = false
+    @State private var logError: String?
 
     @State private var selectedID: UUID?
     @State private var reps = 10
@@ -148,7 +149,7 @@ struct LogView: View {
                         TextField("Note (optional)", text: $note)
                         Picker("Rest timer", selection: $restSeconds) {
                             Text("Off").tag(0)
-                            ForEach([30, 60, 90, 120, 180], id: \.self) { Text(restText($0)).tag($0) }
+                            ForEach([30, 60, 90, 120, 180], id: \.self) { Text(RestTimer.duration($0)).tag($0) }
                         }
                     } header: {
                         Text("New set")
@@ -172,9 +173,12 @@ struct LogView: View {
             .navigationTitle("Log")
             .safeAreaInset(edge: .bottom) { entryButtons }
             .onAppear { if selectedID == nil || !shown.contains(where: { $0.id == selectedID }) { selectedID = shown.first?.id; prefill() } }
-            .onChange(of: selectedID) { prefill() }
+            .onChange(of: selectedID) { prefill(); logError = nil }
             .onAppear(perform: endStaleRoutine)
-            .onChange(of: scenePhase) { if scenePhase == .active { endStaleRoutine() } }
+            .onChange(of: scenePhase) { _, phase in
+                restPhaseChanged(phase)
+                if phase == .active { endStaleRoutine() }
+            }
             .sheet(isPresented: $editingPlan) {
                 if let p = plan, let routine {
                     RoutinePlanSheet(plan: Binding(get: { plan ?? p }, set: { planText = $0.encoded }),
@@ -201,15 +205,21 @@ struct LogView: View {
                     .foregroundStyle(Theme.energy)
                     .transition(.scale.combined(with: .opacity))
             }
-            if let end = restEnd {
+            if let logError {
+                Label(logError, systemImage: "exclamationmark.triangle.fill")
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.low)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            if rest.isRunning {
                 TimelineView(.periodic(from: .now, by: 1)) { ctx in
-                    let left = max(0, Int(end.timeIntervalSince(ctx.date).rounded(.up)))
+                    let left = rest.secondsLeft(at: ctx.date)
                     HStack {
-                        Label("Rest \(left / 60):\(String(format: "%02d", left % 60))", systemImage: "timer")
+                        Label("Rest " + RestTimer.clock(left), systemImage: "timer")
                             .font(.headline.monospacedDigit())
                             .accessibilityLabel("Rest, \(left) seconds left")
                         Spacer()
-                        Button("+15 s") { startRest(until: end.addingTimeInterval(15)) }
+                        Button("+15 s") { rest.extend(by: 15, now: .now); scheduleRestEnd() }
                         Button("Skip") { stopRest() }
                     }
                     .buttonStyle(.bordered)
@@ -229,7 +239,7 @@ struct LogView: View {
                 }
                 Button {
                     add(ex, reps: reps, weight: weight, note: note)
-                    note = ""
+                    if logError == nil { note = "" }
                 } label: {
                     Label("Add set", systemImage: "plus").frame(maxWidth: .infinity)
                 }
@@ -285,21 +295,29 @@ struct LogView: View {
         return shown[i + 1]
     }
 
-    private func restText(_ s: Int) -> String { s < 60 ? "\(s) s" : s % 60 == 0 ? "\(s / 60) min" : "\(s / 60) min \(s % 60) s" }
-
-    /// Counts down while the app is open; there are no notifications, so it only buzzes if you're still here.
-    private func startRest(until end: Date) {
+    /// Buzzes when rest is over. There are no notifications, so it only buzzes if you're still here.
+    private func scheduleRestEnd() {
         restTask?.cancel()
-        restEnd = end
+        guard let end = rest.end else { return }
         restTask = Task {
             try? await Task.sleep(for: .seconds(max(0, end.timeIntervalSinceNow)))
-            guard !Task.isCancelled, restEnd == end else { return }
-            restEnd = nil
+            guard !Task.isCancelled, rest.end == end else { return }
+            rest.stop()
             restFinished += 1
             AccessibilityNotification.Announcement("Rest over").post()
         }
     }
-    private func stopRest() { restTask?.cancel(); restEnd = nil }
+    private func stopRest() { restTask?.cancel(); rest.stop() }
+
+    /// Leaving the app pauses the buzz, not the countdown. Coming back, rest that ran out while you
+    /// were away is cleared quietly (a late buzz would be confusing); rest still running carries on.
+    private func restPhaseChanged(_ phase: ScenePhase) {
+        switch phase {
+        case .background: restTask?.cancel()
+        case .active: if rest.clearIfEnded(at: .now) { restTask?.cancel() } else { scheduleRestEnd() }
+        default: break
+        }
+    }
 
     private func prefill() {
         guard let last = selected?.lastSet else { return }
@@ -308,25 +326,22 @@ struct LogView: View {
     }
 
     private func add(_ exercise: Exercise, reps: Int, weight: Double, note: String) {
-        let session = todaySession ?? {
-            let s = TrainingSession(date: .now)
-            context.insert(s)
-            return s
-        }()
-        // A personal best beats every earlier set of this exercise; the very first set doesn't count as one.
-        let repsFirst = exercise.kind == .bodyweight
-        let new = SetRecord(date: .now, reps: reps, weightKg: weight)
-        let earlier = exercise.sets.map { SetRecord(date: $0.createdAt, reps: $0.reps, weightKg: $0.weightKg) }
-        if let best = ProgressMath.best(earlier, repsFirst: repsFirst), ProgressMath.isBetter(new, than: best, repsFirst: repsFirst) {
-            let text = "New personal best: \(exercise.describe(new))"
-            personalBest = text
-            bestCount += 1
-            AccessibilityNotification.Announcement(text).post()
-            Task { try? await Task.sleep(for: .seconds(5)); if personalBest == text { personalBest = nil } }
+        do {
+            let logged = try SetLogger.log(exercise, reps: reps, weightKg: weight, note: note, in: context, calendar: calendar)
+            logError = nil
+            if let text = logged.personalBest {
+                personalBest = text
+                bestCount += 1
+                AccessibilityNotification.Announcement(text).post()
+                Task { try? await Task.sleep(for: .seconds(5)); if personalBest == text { personalBest = nil } }
+            }
+            if restSeconds > 0 { rest.start(seconds: restSeconds, now: .now); scheduleRestEnd() }
+        } catch let problem as SetRules.Problem {
+            logError = problem.message
+            AccessibilityNotification.Announcement(problem.message).post()
+        } catch {
+            logError = "Couldn't save the set: \(error.localizedDescription)"
         }
-        context.insert(ExerciseSet(reps: reps, weightKg: weight, note: note, exercise: exercise, session: session))
-        try? context.save()
-        if restSeconds > 0 { startRest(until: .now.addingTimeInterval(Double(restSeconds))) }
     }
 }
 

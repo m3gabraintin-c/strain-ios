@@ -13,6 +13,8 @@ enum Prefs {
     static let activeRoutine = "activeRoutine"
     /// Today's order and skipped exercises for the active routine (RoutinePlan as JSON).
     static let routinePlan = "routinePlan"
+    /// Opt-in Sunday 6 PM notification with the week in one line. Off by default.
+    static let weeklySummary = "weeklySummary"
 }
 
 extension String { var capitalizedFirst: String { prefix(1).uppercased() + dropFirst() } }
