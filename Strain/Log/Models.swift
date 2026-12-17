@@ -122,6 +122,16 @@ enum Store {
     static let schema = Schema([Exercise.self, TrainingSession.self, ExerciseSet.self, CheckIn.self, Routine.self,
                                 SavedFood.self, FoodEntry.self, BurnEntry.self, WeighIn.self])
 
+    /// The one store on disk, shared by the app and its Siri and Shortcuts actions so both see the same log.
+    static let shared: ModelContainer = {
+        do {
+            return try container()
+        } catch {
+            // Never silently replace the store: that would lose the log.
+            fatalError("Could not open the workout log: \(error)")
+        }
+    }()
+
     static func container(inMemory: Bool = false, url: URL? = nil) throws -> ModelContainer {
         let config = url.map { ModelConfiguration(schema: schema, url: $0) }
             ?? ModelConfiguration(schema: schema, isStoredInMemoryOnly: inMemory)

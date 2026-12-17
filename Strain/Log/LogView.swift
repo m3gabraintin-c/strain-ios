@@ -16,6 +16,7 @@ struct LogView: View {
     @State private var personalBest: String?
     @State private var bestCount = 0
     @State private var editingRoutines = false
+    @State private var logError: String?
 
     @State private var selectedID: UUID?
     @State private var reps = 10
@@ -127,7 +128,7 @@ struct LogView: View {
             .navigationTitle("Log")
             .safeAreaInset(edge: .bottom) { entryButtons }
             .onAppear { if selectedID == nil || !shown.contains(where: { $0.id == selectedID }) { selectedID = shown.first?.id; prefill() } }
-            .onChange(of: selectedID) { prefill() }
+            .onChange(of: selectedID) { prefill(); logError = nil }
             .onChange(of: activeRoutineID) { selectedID = shown.first?.id }
             .onChange(of: scenePhase) { _, phase in restPhaseChanged(phase) }
             .sensoryFeedback(.success, trigger: restFinished)
@@ -147,6 +148,12 @@ struct LogView: View {
                     .background(Theme.energy.opacity(0.2), in: .capsule)
                     .foregroundStyle(Theme.energy)
                     .transition(.scale.combined(with: .opacity))
+            }
+            if let logError {
+                Label(logError, systemImage: "exclamationmark.triangle.fill")
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.low)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
             if rest.isRunning {
                 TimelineView(.periodic(from: .now, by: 1)) { ctx in
@@ -176,7 +183,7 @@ struct LogView: View {
                 }
                 Button {
                     add(ex, reps: reps, weight: weight, note: note)
-                    note = ""
+                    if logError == nil { note = "" }
                 } label: {
                     Label("Add set", systemImage: "plus").frame(maxWidth: .infinity)
                 }
@@ -223,26 +230,22 @@ struct LogView: View {
     }
 
     private func add(_ exercise: Exercise, reps: Int, weight: Double, note: String) {
-        let session = todaySession ?? {
-            let s = TrainingSession(date: .now)
-            context.insert(s)
-            return s
-        }()
-        // A personal best beats every earlier set of this exercise; the very first set doesn't count as one.
-        let repsFirst = exercise.kind == .bodyweight
-        let new = SetRecord(date: .now, reps: reps, weightKg: weight)
-        let earlier = exercise.sets.map { SetRecord(date: $0.createdAt, reps: $0.reps, weightKg: $0.weightKg) }
-        if let best = ProgressMath.best(earlier, repsFirst: repsFirst), ProgressMath.isBetter(new, than: best, repsFirst: repsFirst) {
-            let text = "New personal best: \(exercise.describe(new))"
-            personalBest = text
-            bestCount += 1
-            AccessibilityNotification.Announcement(text).post()
-            Task { try? await Task.sleep(for: .seconds(5)); if personalBest == text { personalBest = nil } }
+        do {
+            let logged = try SetLogger.log(exercise, reps: reps, weightKg: weight, note: note, in: context, calendar: calendar)
+            logError = nil
+            if let text = logged.personalBest {
+                personalBest = text
+                bestCount += 1
+                AccessibilityNotification.Announcement(text).post()
+                Task { try? await Task.sleep(for: .seconds(5)); if personalBest == text { personalBest = nil } }
+            }
+            if restSeconds > 0 { rest.start(seconds: restSeconds, now: .now); scheduleRestEnd() }
+        } catch let problem as SetRules.Problem {
+            logError = problem.message
+            AccessibilityNotification.Announcement(problem.message).post()
+        } catch {
+            logError = "Couldn't save the set: \(error.localizedDescription)"
         }
-        context.insert(ExerciseSet(reps: reps, weightKg: weight, note: note, exercise: exercise, session: session))
-        try? context.save()
-        rest.start(seconds: restSeconds, now: .now)
-        scheduleRestEnd()
     }
 }
 

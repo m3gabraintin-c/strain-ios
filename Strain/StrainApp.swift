@@ -7,13 +7,9 @@ struct StrainApp: App {
     let container: ModelContainer
 
     init() {
-        do {
-            container = try Store.container()
-        } catch {
-            // Never silently replace the store: that would lose the log.
-            fatalError("Could not open the workout log: \(error)")
-        }
+        container = Store.shared
         Store.seedPresetsIfNeeded(container.mainContext)
+        StrainShortcuts.updateAppShortcutParameters()
     }
 
     var body: some Scene {
@@ -34,15 +30,15 @@ struct RootView: View {
     @Query private var sessions: [TrainingSession]
     @Query private var checkIns: [CheckIn]
     @State private var undo = UndoCenter()
-    @State private var tab = "today"
+    @State private var nav = AppNavigator.shared
 
     var body: some View {
         let strength = StrengthInput(sessions: sessions, checkIns: checkIns, calendar: .autoupdatingCurrent)
-        TabView(selection: $tab) {
+        TabView(selection: $nav.tab) {
             Tab("Today", systemImage: "circle.circle", value: "today") {
                 TodayView(strength: strength) {
                     UserDefaults.standard.set("today", forKey: "foodView")   // FoodScreen's picker
-                    tab = "food"
+                    nav.tab = "food"
                 }
             }
             Tab("Log", systemImage: "square.and.pencil", value: "log") { LogView() }
@@ -71,4 +67,11 @@ struct RootView: View {
             Task { await health.refresh(useSampleData: on) }
         }
     }
+}
+
+/// Which tab is showing. Shared so a Siri or Shortcuts action can open the Log tab.
+@MainActor @Observable
+final class AppNavigator {
+    static let shared = AppNavigator()
+    var tab = "today"
 }
