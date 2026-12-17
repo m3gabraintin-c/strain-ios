@@ -8,6 +8,7 @@ struct SettingsView: View {
     @AppStorage(Prefs.sleepTarget) private var sleepTarget = 8.5
     @AppStorage(Prefs.sampleData) private var sampleData = false
     @AppStorage(Prefs.weightUnit) private var unit = WeightUnit.current.rawValue
+    @AppStorage(Prefs.weeklySummary) private var weeklySummary = false
 
     @State private var exportDoc: ExportFile?
     @State private var exportType = UTType.json
@@ -15,6 +16,7 @@ struct SettingsView: View {
     @State private var confirmRestore = false
     @State private var importing = false
     @State private var message: String?
+    @State private var notificationsOff = false
 
     var body: some View {
         NavigationStack {
@@ -26,6 +28,24 @@ struct SettingsView: View {
                             LabeledContent("Sleep target", value: formatted(sleepTarget, 2, "h"))
                         }
                     }
+                }
+                Section {
+                    Toggle(isOn: Binding(get: { weeklySummary }, set: setWeeklySummary)) {
+                        HStack(spacing: 12) {
+                            IconChip(symbol: "calendar", color: Theme.load)
+                            Text("Sunday summary")
+                        }
+                    }
+                    NavigationLink { WeekView() } label: {
+                        HStack(spacing: 12) {
+                            IconChip(symbol: "chart.bar.doc.horizontal", color: Theme.load)
+                            Text("This week")
+                        }
+                    }
+                } header: {
+                    Text("Weekly summary")
+                } footer: {
+                    Text("A notification on Sunday at 6 PM with your week in one line: sessions, sets, average sleep and each day's call. It uses what Strain knew when you last opened it.")
                 }
                 Section("Units") {
                     Picker("Weights", selection: $unit) {
@@ -100,9 +120,30 @@ struct SettingsView: View {
                 Text("Entries in the backup are added, and entries already here with the same ID are replaced by the backup's version. Nothing else is deleted, and restoring twice won't create duplicates.")
             }
             .fileImporter(isPresented: $importing, allowedContentTypes: [.json]) { restore($0) }
+            .alert("Notifications are off", isPresented: $notificationsOff) {
+                Button("OK") {}
+            } message: {
+                Text("Strain can't send the Sunday summary. Turn on notifications for Strain in the Settings app, then try again.")
+            }
             .alert("Backup", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
                 Button("OK") {}
             } message: { Text(message ?? "") }
+        }
+    }
+
+    private func setWeeklySummary(_ on: Bool) {
+        guard on else {
+            weeklySummary = false
+            WeeklySummaryNotifier.shared.cancel()
+            return
+        }
+        Task {
+            if await WeeklySummaryNotifier.shared.requestPermission() {
+                weeklySummary = true   // scheduled when Strain goes to the background
+            } else {
+                weeklySummary = false
+                notificationsOff = true
+            }
         }
     }
 

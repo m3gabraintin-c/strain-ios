@@ -11,6 +11,8 @@ enum Prefs {
     /// Seconds of rest counted down after each set; 0 turns the timer off.
     static let restSeconds = "restSeconds"
     static let activeRoutine = "activeRoutine"
+    /// Opt-in Sunday 6 PM notification with the week in one line. Off by default.
+    static let weeklySummary = "weeklySummary"
 }
 
 extension String { var capitalizedFirst: String { prefix(1).uppercased() + dropFirst() } }

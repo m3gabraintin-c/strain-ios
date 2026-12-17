@@ -24,7 +24,7 @@ The web version is static files in [`docs/`](docs), served by GitHub Pages. It h
 
 ## Your data stays on your phone
 
-Strain has no network code, no analytics, no accounts and no server. Health data is read on the phone and never stored by Strain. Your exercise log is stored only in the app on your phone. Nothing leaves the phone unless you export a backup or CSV yourself through the Files app.
+Strain has no network code, no analytics, no accounts and no server. Health data is read on the phone and never stored by Strain. Your exercise log is stored only in the app on your phone. Nothing leaves the phone unless you export a backup or CSV yourself through the Files app. The optional Sunday summary is a local notification made on the phone.
 
 Building it from this repo doesn't share anything with the author either: you sign it with your own free Apple account, and it runs only on your own phone.
 
@@ -135,6 +135,7 @@ Rules that protect your log:
 | `Strain/Shared` | Design system, detail screens, units (`Units.swift`), undo (`Undo.swift`), first-run welcome (`WelcomeView.swift`). |
 | `Strain/Localizable.xcstrings` | String catalog. Xcode fills it with the app's text when you build, ready for translations. The recommendation sentences come from StrainCore and are English only for now. |
 | `Strain/Food` | The Food tab: models (`FoodModels.swift`), screens, add and scan sheets, backup (`FoodBackup.swift`) and the food database `Foods.json`. |
+| `Strain/Week` | The optional Sunday summary notification and the This week screen. The counting is `WeeklySummary.swift` in StrainCore. |
 | `Strain/Today`, `Workouts`, `Progress`, `Trends`, `Settings` | The screens. The Workouts tab shows Apple Health workouts and logged sessions, with Progress as its second view. |
 | `StrainTests` | App tests: persistence, opening a store from before check-ins, backup round-trip with check-ins, no duplicates on restore, units. |
 | `Config` | `Base.xcconfig` (shared), `Local.example.xcconfig` (template), `Strain.entitlements` (HealthKit), `Info.plist` (the `strain://` link the web version uses). |

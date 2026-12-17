@@ -1,5 +1,7 @@
 import SwiftData
+import StrainCore
 import SwiftUI
+import UserNotifications
 
 @main
 struct StrainApp: App {
@@ -9,6 +11,7 @@ struct StrainApp: App {
     init() {
         container = Store.shared
         Store.seedPresetsIfNeeded(container.mainContext)
+        UNUserNotificationCenter.current().delegate = WeeklySummaryNotifier.shared
         StrainShortcuts.updateAppShortcutParameters()
     }
 
@@ -27,6 +30,10 @@ struct RootView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage(Prefs.sampleData) private var sampleData = false
     @AppStorage(Prefs.didWelcome) private var didWelcome = false
+    @AppStorage(Prefs.weeklySummary) private var weeklySummary = false
+    @AppStorage(Prefs.sleepTarget) private var sleepTarget = 8.5
+    @AppStorage(Prefs.sickDay) private var sickDay = ""
+    @State private var weekly = WeeklySummaryNotifier.shared
     @Query private var sessions: [TrainingSession]
     @Query private var checkIns: [CheckIn]
     @State private var undo = UndoCenter()
@@ -62,10 +69,26 @@ struct RootView: View {
         .onChange(of: scenePhase, initial: true) { _, phase in
             // Wait for the welcome, so the Health permission sheet doesn't appear on top of it.
             if phase == .active, didWelcome { Task { await health.refresh(useSampleData: sampleData) } }
+            if phase == .background, weeklySummary { scheduleWeeklySummary() }
+        }
+        .sheet(isPresented: $weekly.showWeek) {
+            NavigationStack {
+                WeekView().toolbar { Button("Done") { weekly.showWeek = false } }
+            }
         }
         .onChange(of: sampleData) { _, on in
             Task { await health.refresh(useSampleData: on) }
         }
+    }
+
+    /// No background refresh, so this runs as the app leaves the screen, with the week so far.
+    private func scheduleWeeklySummary() {
+        let calendar = Calendar.autoupdatingCurrent
+        let fire = WeeklySummaryMath.nextFireDate(after: .now, calendar: calendar)
+        let summary = WeeklySummaryMath.summarize(lastDay: fire, sessions: sessions, checkIns: checkIns,
+                                                  health: health.snapshot, sickDayKey: sickDay,
+                                                  sleepTarget: sleepTarget, calendar: calendar)
+        weekly.schedule(summary, at: fire, calendar: calendar)
     }
 }
 
