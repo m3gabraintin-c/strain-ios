@@ -11,11 +11,17 @@ struct WorkoutsScreen: View {
     @AppStorage(Prefs.weightUnit) private var unitRaw = WeightUnit.current.rawValue   // redraws when the unit changes
     @State private var openWorkout: WorkoutSummary?
     @State private var openSession: TrainingSession?
+    @State private var openDay: PickedDay?
 
-    private enum Entry: Identifiable {
-        case health(WorkoutSummary), strength(TrainingSession)
-        var id: String { switch self { case .health(let w): "h\(w.id)"; case .strength(let s): "s\(s.id)" } }
-        var date: Date { switch self { case .health(let w): w.start; case .strength(let s): s.date } }
+    /// Apple Health workouts and logged strength sessions with sets, newest first.
+    private var entries: [WorkoutEntry] {
+        ((health.snapshot?.workouts ?? []).map(WorkoutEntry.health) + sessions.filter { !$0.sets.isEmpty }.map(WorkoutEntry.strength))
+            .sorted { $0.date > $1.date }
+    }
+    private var longest: TimeInterval { health.snapshot?.workouts.map(\.duration).max() ?? 0 }
+
+    private func open(_ e: WorkoutEntry) {
+        switch e { case .health(let w): openWorkout = w; case .strength(let s): openSession = s }
     }
 
     var body: some View {
@@ -24,22 +30,30 @@ struct WorkoutsScreen: View {
                 if health.snapshot?.isSample == true { SampleBanner() }
                 Picker("Show", selection: $tab) {
                     Text("History").tag("history")
+                    Text("Calendar").tag("calendar")
                     Text("Progress").tag("progress")
                 }
                 .pickerStyle(.segmented)
-                if tab == "progress" { ProgressList() } else { history }
+                switch tab {
+                case "progress": ProgressList()
+                case "calendar": TrainingCalendarCard(entries: entries) { openDay = PickedDay(date: $0) }
+                default: history
+                }
             }
             .navigationTitle("Workouts")
             .sheet(item: $openWorkout) { w in
-                WorkoutDetailView(workout: w, longest: health.snapshot?.workouts.map(\.duration).max() ?? w.duration)
+                WorkoutDetailView(workout: w, longest: max(longest, w.duration))
             }
             .sheet(item: $openSession) { StrengthSessionDetailView(session: $0) }
+            .sheet(item: $openDay) { day in
+                TrainingDaySheet(date: day.date, entries: Array(entries.filter { Calendar.autoupdatingCurrent.isDate($0.date, inSameDayAs: day.date) }.reversed()),
+                                 longest: longest)
+            }
         }
     }
 
     @ViewBuilder private var history: some View {
-        let entries = ((health.snapshot?.workouts ?? []).map(Entry.health) + sessions.filter { !$0.sets.isEmpty }.map(Entry.strength))
-            .sorted { $0.date > $1.date }
+        let entries = self.entries
         if entries.isEmpty {
             Card {
                 CardHeader(title: "No workouts yet", symbol: "figure.mixed.cardio", color: Theme.recovery)
@@ -62,42 +76,11 @@ struct WorkoutsScreen: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.top, 4)
                 .accessibilityAddTraits(.isHeader)
-            ForEach(items) { row($0) }
+            ForEach(items) { e in WorkoutEntryRow(entry: e) { open(e) } }
         }
         if health.snapshot?.isSample != true, health.snapshot != nil {
             Caption("Apple Health workouts from the last \(HealthModel.historyDays) days.")
         }
-    }
-
-    private func row(_ e: Entry) -> some View {
-        let (symbol, color, title, detail): (String, Color, String, [String?]) = switch e {
-        case .health(let w):
-            (workoutSymbol(w.name), Theme.recovery, w.name,
-             [durationText(w.duration), w.energyKcal.map { formatted($0, 0, "kcal") }, w.averageHeartRate.map { "avg \(formatted($0, 0, "bpm"))" }])
-        case .strength(let s):
-            ("dumbbell.fill", Theme.strength, "Strength session",
-             [s.durationMinutes.map { durationText($0 * 60) }, "\(s.sets.count) set\(s.sets.count == 1 ? "" : "s")",
-              Set(s.sets.compactMap { $0.exercise?.name }).sorted().prefix(3).joined(separator: ", ")])
-        }
-        return Button {
-            switch e { case .health(let w): openWorkout = w; case .strength(let s): openSession = s }
-        } label: {
-            Card {
-                HStack(spacing: 12) {
-                    IconChip(symbol: symbol, color: color, size: 40)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(title).font(.subheadline.weight(.semibold))
-                        Caption(e.date.formatted(.dateTime.weekday(.abbreviated).day().month().hour().minute()))
-                        Caption(detail.compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
-                    }
-                    Spacer(minLength: 0)
-                    Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.tertiary)
-                }
-            }
-        }
-        .buttonStyle(CardButtonStyle())
-        .accessibilityElement(children: .combine)
-        .accessibilityHint("Shows details")
     }
 }
 
