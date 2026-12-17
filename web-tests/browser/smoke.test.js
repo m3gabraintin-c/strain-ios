@@ -65,7 +65,7 @@ test("first visit: welcome, then every tab", async t => {
 });
 
 /** Four weeks of strength sessions, in the backup format the iPhone app restores. */
-function seed({ now }) {
+function seed({ now, routine = false }) {
   const REF = 978307200, ref = ms => ms / 1000 - REF, id = () => crypto.randomUUID().toUpperCase();
   const ex = (name, kind, perArm = false) => ({ id: id(), name, kind, perArm, isArchived: false, createdAt: ref(now - 40 * 864e5) });
   const exercises = [ex("Push-ups", "bodyweight"), ex("Bench press", "weighted"), ex("Bicep curls", "weighted", true)];
@@ -76,7 +76,8 @@ function seed({ now }) {
       [0, 1, 2].map(k => ({ id: id(), exerciseID: e.id, reps: 8 + k + (28 - d) / 4 | 0, weightKg: e.kind === "bodyweight" ? 0 : 20 + i * 20 + (28 - d) / 2,
                             note: "", createdAt: ref(at + (i * 3 + k) * 120e3) })))});
   }
-  const data = { format: "strain-backup", version: 1, exportedAt: ref(now), sleepTargetHours: 8, exercises, sessions, checkIns: [], routines: [] };
+  const data = { format: "strain-backup", version: 1, exportedAt: ref(now), sleepTargetHours: 8, exercises, sessions, checkIns: [],
+                 routines: routine ? [{ id: id(), name: "Upper", exerciseIDs: [exercises[1].id, exercises[0].id, exercises[2].id], createdAt: ref(now - 30 * 864e5) }] : [] };
   if (!localStorage.getItem("strain.web.data")) {
     localStorage.setItem("strain.web.data", JSON.stringify(data));
     localStorage.setItem("strain.web.prefs", JSON.stringify({ sickDay: "", welcomed: true, unit: "kg" }));
@@ -103,4 +104,32 @@ test("a month of data: CSV import, log a set, then every tab", async t => {
   await page.waitForSelector("#toast:has-text('Added:')");
 
   await visitEveryTab(page, problems);
+});
+
+test("start a routine in one tap, reorder and skip for today, then end it", async t => {
+  const { page, problems } = await open(t, { fn: seed, arg: { now: Date.now(), routine: true } });
+  const chips = () => page.locator(".chips .chip").allTextContents();
+  await page.click(`.tabs a[data-tab="log"]`);
+  await page.click("button:has-text('Start Upper')");
+  assert.deepEqual(await chips(), ["Bench press", "Push-ups", "Bicep curls"]);
+  assert.equal(await page.inputValue("#weight"), "53", "bench pre-filled from its last set");
+
+  await page.click("button:has-text('Reorder or skip for today')");
+  await page.click("#sheet-body button[aria-label='Skip Push-ups today']");
+  await page.click("#sheet-body button[aria-label='Move Bicep curls up']");
+  await page.click("#sheet-done");
+  assert.deepEqual(await chips(), ["Bicep curls", "Bench press"]);
+
+  await page.click("button:has-text('+ Add set')");
+  await page.waitForSelector("#toast:has-text('Added:')");
+  assert.equal(await page.textContent("button.link.strong"), "Next: Bicep curls", "bench (still selected) is done, so curls are next");
+
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem("strain.web.data")).routines[0].exerciseIDs.length);
+  assert.equal(saved, 3, "the saved routine keeps all its exercises");
+
+  await page.click("button:has-text('Reorder or skip for today')");
+  await page.click("#sheet-body button:has-text('End routine')");
+  await page.waitForSelector("button:has-text('Start Upper')");
+  assert.equal((await chips()).length, 3);
+  assert.deepEqual(problems, []);
 });
