@@ -141,7 +141,7 @@ Rules that protect your log:
 | `Config` | `Base.xcconfig` (shared), `Local.example.xcconfig` (template), `Strain.entitlements` (HealthKit), `Info.plist` (the `strain://` link the web version uses). |
 | `docs` | The web version served by GitHub Pages: `app.js` (screens), `engine.js` (StrainCore in JavaScript), `health.js` (Health export import), `sw.js` and `manifest.webmanifest` (home-screen install and offline). |
 | `scripts`, `.githooks` | `install-on-phone.sh` reinstalls the app over Wi-Fi; `build-foods.py` rebuilds `docs/foods.json` and `Strain/Food/Foods.json` from the FSANZ spreadsheets saved in `.tmp/fsanz` (`python3 -I scripts/build-foods.py`, standard library only); the `post-commit` hook runs it after app changes. |
-| `web-tests` | Node tests for the web version. `browser/` is a smoke test that drives the page in Chromium. `golden/` is a Swift tool that runs StrainCore on generated synthetic cases so the JavaScript port can be compared with it. |
+| `web-tests` | Node tests for the web version. `browser/` is a smoke test that drives the page in Chromium. `golden/` is a Swift tool that runs StrainCore on generated synthetic cases so the JavaScript port can be compared with it. CI regenerates it on macOS and fails if `web-tests/golden.json` is out of date. |
 
 Built only with SwiftUI, SwiftData, Swift Charts, HealthKit and App Intents. No third-party packages.
 

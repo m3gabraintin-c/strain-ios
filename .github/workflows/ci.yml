@@ -41,6 +41,16 @@ jobs:
       - run: swift --version
       - run: swift test
         working-directory: Packages/StrainCore
+      - name: Check web-tests/golden.json is current
+        run: |
+          swift run --package-path web-tests/golden Golden > "$RUNNER_TEMP/golden.json"
+          node web-tests/golden/compare.mjs "$RUNNER_TEMP/golden.json" web-tests/golden.json
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: golden
+          path: ${{ runner.temp }}/golden.json
+          if-no-files-found: ignore
 
   app:
     runs-on: macos-latest
