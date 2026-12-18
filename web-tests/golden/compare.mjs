@@ -20,6 +20,10 @@ walk(fresh, committed, "golden");
 if (diffs.length) {
   console.error("web-tests/golden.json is out of date. Regenerate it with:\n  swift run --package-path web-tests/golden Golden > web-tests/golden.json\n");
   console.error(diffs.join("\n"));
+  // Print each section that differs in full, so a machine without Swift can copy it from the CI log.
+  for (const k of Object.keys(fresh).filter(k => JSON.stringify(fresh[k]) !== JSON.stringify(committed[k]))) {
+    console.log(`\n----- golden section ${k} -----\n${JSON.stringify(fresh[k])}\n----- end ${k} -----`);
+  }
   process.exit(1);
 }
 console.log("web-tests/golden.json matches StrainCore.");
