@@ -85,7 +85,8 @@ public enum TrainingCalendar {
         var d = first
         while d < end {
             let items = byDay[d] ?? []
-            days.append(TrainingDay(date: d, inMonth: month.contains(d), workouts: items.count,
+            // Not month.contains(d): a DateInterval includes its end, which is the next month's first day.
+            days.append(TrainingDay(date: d, inMonth: d >= month.start && d < month.end, workouts: items.count,
                                     effort: items.compactMap(\.effort).max()))
             guard let next = calendar.date(byAdding: .day, value: 1, to: d) else { break }
             d = next
