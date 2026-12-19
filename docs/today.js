@@ -173,6 +173,7 @@ export function howItWorks() {
       "Load ratio = the higher of the two. If neither exists, the recommendation uses recovery alone and says so."),
     sec("Result", "Recovery 67 or more: Do more. Recovery 34 up to 67: Keep it steady. Recovery below 34: Do less.",
       "Last 7 days more than 30% above your usual training (load ratio above 1.3): one level easier. More than 50% above: always Do less.", "“I'm sick, sore or injured” overrides everything: Rest today."),
+    sec("Sleep", "Sleep consistency: from the last 14 nights with sleep (at least 3; nights with no sleep are left out, not counted as zero), the standard deviation of the time you fell asleep and of the time you woke, in minutes. Times are measured from noon, so 11 pm and 1 am average to midnight rather than noon. The average of the two is the variation: up to 30 minutes is steady, up to 60 fairly steady, more is irregular."),
     sec("Where the numbers come from", "The iPhone app reads Apple Health directly. A browser can't, so the web version uses the file the Health app exports, plus anything you type in the check-in. Typed numbers replace imported ones for that day."),
     sec("Privacy", "Strain has no servers, accounts or tracking. The web version reads your files inside this browser and keeps everything on this device unless you save a backup."),
   ];
@@ -353,7 +354,7 @@ function sleepPatternCard() {
         `short of your target over ${week.length === 7 ? "the last 7 nights" : `${week.length} of the last 7 nights`}`),
       t && [tile("Usually asleep", clock(t.bedtime), `± ${Math.round(t.bedtimeSD)} min`), tile("Usually awake", clock(t.wake), `± ${Math.round(t.wakeSD)} min`),
             tile("Consistency", t.word, plural(t.nights, "night"))]),
-    t && caption("Going to bed and waking at similar times each day helps you feel rested, even with the same hours of sleep. Steady: within about 30 minutes."),
+    t && caption(`${t.sentence} Going to bed and waking at similar times each day helps you feel rested, even with the same hours of sleep. Steady: within about 30 minutes.`),
     recent.some(E.hasStages) && stageChart(days, nights, order),
     recent.some(E.hasStages) && chartTable(recent.slice().reverse().map(n => [dayText(n.day),
       order.filter(k => (n.hours[k] ?? 0) > 0).map(k => `${STAGE_INFO[k][0]} ${hoursText(n.hours[k])}`).join(", ")]), ["Night", "Stages"]));

@@ -63,6 +63,16 @@ test("progress maths matches Swift", () => {
   }
 });
 
+test("sleep consistency matches Swift", () => {
+  assert.ok(golden.timing?.length >= 100, "golden.json has sleep consistency cases");
+  for (const [i, c] of golden.timing.entries()) {
+    const t = E.sleepTiming(c.nights);
+    if (c.expected === null) { assert.equal(t, null, `case ${i}`); continue; }
+    for (const k of ["bedtime", "wake", "bedtimeSD", "wakeSD"]) near(t[k], c.expected[k], `case ${i} ${k}`);
+    assert.equal(t.nights, c.expected.nights); assert.equal(t.word, c.expected.word, `case ${i}`); assert.equal(t.sentence, c.expected.sentence, `case ${i}`);
+  }
+});
+
 // Same cases as timingAveragesAcrossMidnight and oneRepMaxOnlyInReliableRange in SleepQualityTests.swift (tests run with TZ=UTC).
 test("sleep timing, debt and one-rep max match Swift", () => {
   const base = Date.UTC(2026, 2, 1);
