@@ -128,6 +128,7 @@ export function renderSettings() {
           h("button", { type: "button", "aria-label": "Increase sleep target", disabled: target >= 12, onclick: () => setTarget(target + 0.25) }, "+")))),
     card(header("Apple Health", { color: "heart", glyph: "♥" }),
       h("p", null, imp ? `Imported ${new Date(imp.importedAt).toLocaleDateString()}: ${plural(Object.keys(imp.days).length, "day")} and ${plural(imp.workouts.length, "workout")}.` : "Nothing imported yet."),
+      imp?.notes?.length > 0 && h("ul", { class: "caption", "aria-label": "What the import skipped" }, imp.notes.map(n => h("li", null, n))),
       manualDays > 0 && caption(`${manualDays} day${manualDays === 1 ? "" : "s"} typed in the check-in.`),
       healthProgress != null && [caption("Reading your Health export…"), h("progress", { class: "progress", max: 1, value: healthProgress, "aria-label": "Reading the Health export" })],
       h("div", { class: "row" },
@@ -260,7 +261,8 @@ $("health-file").onchange = async e => {
     } });
     health.imported = result;
     healthProgress = null; changed();
-    toast(`Imported ${plural(Object.keys(result.days).length, "day")} and ${plural(result.workouts.length, "workout")}.`, 4000);
+    toast(`Imported ${plural(Object.keys(result.days).length, "day")} and ${plural(result.workouts.length, "workout")}.` +
+      (result.notes.length ? " Some data was skipped: see Apple Health in Settings." : ""), result.notes.length ? 6000 : 4000);
   } catch (err) {
     healthProgress = null; refresh();
     toast(`Import failed: ${err.message}`, 6000);

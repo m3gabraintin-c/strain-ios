@@ -20,7 +20,12 @@ export async function findZipEntry(blob, wanted) {
   const tail = await view(blob, tailStart, tailLength);
   let eocd = -1;
   for (let i = tailLength - 22; i >= 0; i--) if (tail.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
-  if (eocd < 0) throw new Error("This file isn't a zip file.");
+  if (eocd < 0) {
+    const head = await view(blob, 0, Math.min(4, blob.size));
+    if (head.byteLength === 4 && head.getUint32(0, true) === 0x04034b50)
+      throw new Error("This zip is cut short or damaged, so it can't be opened. Export again from the Health app, and let the file finish copying before you choose it.");
+    throw new Error("This file isn't a zip file.");
+  }
   let count = tail.getUint16(eocd + 10, true), cdSize = tail.getUint32(eocd + 12, true), cdOffset = tail.getUint32(eocd + 16, true);
   const locator = eocd - 20;
   if ((count === 0xffff || cdSize === 0xffffffff || cdOffset === 0xffffffff) && locator >= 0 && tail.getUint32(locator, true) === 0x07064b50) {
@@ -57,7 +62,10 @@ export async function findZipEntry(blob, wanted) {
 /** Text of export.xml as a stream, plus the byte count used for progress. */
 async function exportText(file, name) {
   if (/\.xml$/i.test(name)) return { stream: file.stream(), total: file.size, inflate: false };
-  const entry = await findZipEntry(file, n => /(^|\/)export\.xml$/.test(n));
+  // Some languages give the file another name (e.g. exportar.xml), so any other top-level .xml will do,
+  // except the clinical-records copy (export_cda.xml).
+  const entry = await findZipEntry(file, n => /(^|\/)export\.xml$/.test(n))
+    ?? await findZipEntry(file, n => /^(apple_health_export\/)?[^/]+\.xml$/.test(n) && !/_cda\.xml$/i.test(n));
   if (!entry) throw new Error("This zip has no export.xml. Choose the export.zip the Health app made.");
   if (entry.method !== 0 && entry.method !== 8) throw new Error("This zip uses a compression method the browser can't open.");
   return { stream: file.slice(entry.start, entry.start + entry.size).stream(), total: entry.size, inflate: entry.method === 8 };
@@ -98,15 +106,23 @@ function attr(tag, name) {
   const start = i + name.length + 3;
   return tag.slice(start, tag.indexOf('"', start));
 }
-/** "2026-03-01 07:30:00 +0100" → ms. */
-const time = s => Date.parse(`${s.slice(0, 10)}T${s.slice(11, 19)}${s.slice(20, 23)}:${s.slice(23, 25)}`);
+/** "2026-03-01 07:30:00 +0100" → ms; no offset means this device's time zone. NaN when missing or unreadable. */
+const TIME = /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}:\d{2})(?:\s*(Z|[+-]\d{2}:?\d{2}))?$/;
+function time(s) {
+  const m = TIME.exec(s ?? "");
+  if (!m) return NaN;
+  const zone = m[3] == null ? "" : m[3] === "Z" ? "Z" : `${m[3].slice(0, 3)}:${m[3].slice(-2)}`;
+  return Date.parse(`${m[1]}T${m[2]}${zone}`);
+}
 const kcal = (value, unit) => (unit === "kJ" ? value / 4.184 : value);
 const minutes = (value, unit) => (unit === "s" ? value / 60 : unit === "hr" ? value * 60 : value);
 const KM_PER = { km: 1, m: 0.001, mi: 1.609344, yd: 0.0009144, ft: 0.0003048 };
 const km = (value, unit) => (KM_PER[unit] != null && isFinite(value) ? value * KM_PER[unit] : null);
 
 /**
- * Returns { days: { "YYYY-MM-DD": { hrvMs, restingHR, heartRate, activeEnergyKcal, sleepHours } }, workouts, importedAt }.
+ * Returns { days: { "YYYY-MM-DD": { hrvMs, restingHR, heartRate, activeEnergyKcal, sleepHours } }, workouts, importedAt, notes }.
+ * `notes` lists, in plain words, what was skipped or missing (empty when nothing was).
+ * Never throws on odd records: a broken record is skipped and counted, and a file cut short keeps what came before the cut.
  * `onProgress(fraction)` is called as the file is read.
  */
 export async function importHealthExport(file, { name = file.name ?? "", now = new Date(), onProgress = () => {} } = {}) {
@@ -115,10 +131,22 @@ export async function importHealthExport(file, { name = file.name ?? "", now = n
   const roughStart = shiftKey(first, -2);            // cheap text filter before parsing dates; time zones settle it later
   const sums = {}, energy = {}, sleep = [], staged = [], workouts = [], vitals = [], hrTimes = [], hrValues = [];
   let workout = null;
+  const skip = { date: 0, value: 0, sleep: 0, repeat: 0, workout: 0, twice: 0, broken: 0 };
+  const seen = new Set();
+  // The same record twice (a restored phone, or two copies of a watch) would count energy twice.
+  // Heart rate is left out: it's only averaged and thinned, so a repeat changes nothing, and it's the biggest type.
+  const repeated = (type, tag, start) => {
+    const k = `${type}|${start}|${attr(tag, "endDate")}|${attr(tag, "sourceName")}|${attr(tag, "value")}`;
+    if (seen.has(k)) return true;
+    seen.add(k); return false;
+  };
 
   const add = (day, field, v) => { const d = (sums[day] ??= {}); const s = (d[field] ??= [0, 0]); s[0] += v; s[1] += 1; };
 
   function handle(kind, tag) {
+    try { read1(kind, tag); } catch { skip.broken++; }
+  }
+  function read1(kind, tag) {
     if (kind === "/Workout") { if (workout) workouts.push(workout); workout = null; return; }
     if (kind === "WorkoutStatistics") {
       if (!workout) return;
@@ -138,11 +166,16 @@ export async function importHealthExport(file, { name = file.name ?? "", now = n
     const startText = attr(tag, "startDate");
     if (!startText || startText.slice(0, 10) < roughStart) return;
     if (kind === "Workout") {
+      if (workout) workouts.push(workout);           // an unclosed workout before this one
+      workout = null;
       const type = (attr(tag, "workoutActivityType") ?? "").replace("HKWorkoutActivityType", "");
-      const start = time(startText);
+      const start = time(startText), end = time(attr(tag, "endDate"));
+      let duration = minutes(parseFloat(attr(tag, "duration")), attr(tag, "durationUnit"));
+      if (!(duration >= 0)) duration = end > start ? (end - start) / 6e4 : NaN;
+      if (!isFinite(start) || !isFinite(duration)) { skip.workout++; return; }
       const total = parseFloat(attr(tag, "totalEnergyBurned"));
       workout = { id: `${start}-${type}`, name: WORKOUT_NAMES[type] ?? "Workout", start,
-                  durationMinutes: minutes(parseFloat(attr(tag, "duration")), attr(tag, "durationUnit")),
+                  durationMinutes: duration,
                   energyKcal: isFinite(total) ? kcal(total, attr(tag, "totalEnergyBurnedUnit")) : null,
                   averageHeartRate: null, maxHeartRate: null,
                   distanceKm: km(parseFloat(attr(tag, "totalDistance")), attr(tag, "totalDistanceUnit")) || null };   // older exports
@@ -152,6 +185,10 @@ export async function importHealthExport(file, { name = file.name ?? "", now = n
     const type = attr(tag, "type");
     if (type === "HKCategoryTypeIdentifierSleepAnalysis") {
       const value = attr(tag, "value"), start = time(startText), end = time(attr(tag, "endDate"));
+      if (!ASLEEP.has(value) && !STAGE[value]) return;
+      if (!isFinite(start) || !isFinite(end)) { skip.date++; return; }
+      if (!(end > start) || end - start > 24 * 3600e3) { skip.sleep++; return; }
+      if (repeated(type, tag, start)) { skip.repeat++; return; }
       if (ASLEEP.has(value)) sleep.push({ start, end });
       if (STAGE[value]) staged.push({ stage: STAGE[value], start, end });
       return;
@@ -159,15 +196,20 @@ export async function importHealthExport(file, { name = file.name ?? "", now = n
     const vital = VITALS[type];
     if (vital) {
       const v = parseFloat(attr(tag, "value")), start = time(startText), end = time(attr(tag, "endDate")) || start;
-      if (isFinite(v)) vitals.push({ field: vital, mid: (start + end) / 2, v: vitalValue(vital, v, attr(tag, "unit")) });
+      if (!isFinite(start)) { skip.date++; return; }
+      if (!isFinite(v)) { skip.value++; return; }
+      if (repeated(type, tag, start)) { skip.repeat++; return; }
+      vitals.push({ field: vital, mid: (start + end) / 2, v: vitalValue(vital, v, attr(tag, "unit")) });
       return;
     }
     const field = AVERAGED[type];
     if (!field && type !== "HKQuantityTypeIdentifierActiveEnergyBurned") return;
-    const value = parseFloat(attr(tag, "value"));
-    if (!isFinite(value)) return;
-    if (field === "heartRate") { hrTimes.push(time(startText)); hrValues.push(value); }
-    const day = dayKey(new Date(time(startText)));
+    const value = parseFloat(attr(tag, "value")), start = time(startText);
+    if (!isFinite(start)) { skip.date++; return; }
+    if (!isFinite(value)) { skip.value++; return; }
+    if (field !== "heartRate" && repeated(type, tag, start)) { skip.repeat++; return; }
+    if (field === "heartRate") { hrTimes.push(start); hrValues.push(value); }
+    const day = dayKey(new Date(start));
     if (field) { add(day, field, value); return; }
     // iPhone and Apple Watch both record energy; adding them would double count, so each day keeps its largest source.
     const bySource = (energy[day] ??= {});
@@ -189,16 +231,23 @@ export async function importHealthExport(file, { name = file.name ?? "", now = n
     pattern.lastIndex = 0;
     for (let m; (m = pattern.exec(part));) handle(m[1], m[2].trimEnd());
   };
-  let sawRoot = false;
+  let sawRoot = false, sawEnd = false;
   for (;;) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    buffer += value;
+    let chunk;
+    try { chunk = await reader.read(); }
+    catch {                                          // a zip cut short: keep what came before the cut
+      if (!sawRoot) throw new Error("This zip is cut short or damaged, so it can't be read. Export again from the Health app.");
+      break;
+    }
+    if (chunk.done) break;
+    buffer += chunk.value;
     if (!sawRoot && /<HealthData[\s>]/.test(buffer)) sawRoot = true;
-    if (buffer.length > 1 << 20) scan(false);
+    if (buffer.length > 1 << 20) { if (buffer.includes("</HealthData>")) sawEnd = true; scan(false); }
   }
+  if (buffer.includes("</HealthData>")) sawEnd = true;
   scan(true);
   if (!sawRoot) throw new Error("This doesn't look like an Apple Health export.");
+  if (workout) workouts.push(workout);              // the file stopped inside a workout
 
   const days = {};
   const put = (day, field, v) => { if (day >= first && day <= today) (days[day] ??= {})[field] = v; };
@@ -207,9 +256,40 @@ export async function importHealthExport(file, { name = file.name ?? "", now = n
   for (const [day, hours] of Object.entries(sleepHoursByWakeDay(sleep))) put(day, "sleepHours", hours);
   const sleepNights = Object.fromEntries(Object.entries(sleepNightsByWakeDay(staged)).filter(([day]) => day >= first && day <= today));
   const firstMs = keyToDate(first).getTime();
-  const kept = workouts.filter(w => w.start >= firstMs).sort((a, b) => b.start - a.start);
+  // Two devices can record the same workout: keep one per start and type, filling its gaps from the other.
+  const byId = new Map();
+  for (const w of workouts) {
+    if (w.start < firstMs) continue;
+    const had = byId.get(w.id);
+    if (!had) { byId.set(w.id, w); continue; }
+    skip.twice++;
+    for (const k of ["energyKcal", "averageHeartRate", "maxHeartRate", "distanceKm"]) if (had[k] == null && w[k] != null) had[k] = w[k];
+    had.durationMinutes = Math.max(had.durationMinutes, w.durationMinutes);
+  }
+  const kept = [...byId.values()].sort((a, b) => b.start - a.start);
   workoutHeartRates(kept, hrTimes, hrValues);
-  return { days, sleepNights, nightVitals: nightVitals(sleepNights, vitals), workouts: kept, importedAt: now.getTime() };
+  const notes = importNotes(skip, { sawEnd, days, sleepNights, workouts: kept });
+  return { days, sleepNights, nightVitals: nightVitals(sleepNights, vitals), workouts: kept, importedAt: now.getTime(), notes };
+}
+
+const count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+/** What the import skipped or didn't find, in plain words. */
+function importNotes(skip, { sawEnd, days, sleepNights, workouts }) {
+  const notes = [];
+  if (!sawEnd) notes.push("The export stops partway through, so some data may be missing. If numbers look short, export again from the Health app.");
+  if (skip.date) notes.push(`Skipped ${count(skip.date, "reading")} with no readable date.`);
+  if (skip.value) notes.push(`Skipped ${count(skip.value, "reading")} with no number.`);
+  if (skip.sleep) notes.push(`Skipped ${count(skip.sleep, "sleep record")} that ended before they began or lasted over a day.`);
+  if (skip.repeat) notes.push(`Skipped ${count(skip.repeat, "record")} that appeared twice, so nothing was counted twice.`);
+  if (skip.twice) notes.push(`${count(skip.twice, "workout was", "workouts were")} recorded by two devices and counted once.`);
+  if (skip.workout) notes.push(`Skipped ${count(skip.workout, "workout")} with no readable start time or length.`);
+  if (skip.broken) notes.push(`Skipped ${count(skip.broken, "record")} that couldn't be read.`);
+  const any = Object.keys(days).length > 0 || workouts.length > 0;
+  if (!any) notes.push(`Found nothing from the last ${HISTORY_DAYS} days.`);
+  else if (!Object.keys(sleepNights).length && !Object.values(days).some(d => d.sleepHours != null))
+    notes.push("Found no sleep. Sleep needs an Apple Watch worn to bed, or Sleep set up in the Health app.");
+  return notes;
 }
 
 /** { day: { breathsPerMinute, oxygenPercent, wristTempC } }: samples whose midpoint falls inside that night. */

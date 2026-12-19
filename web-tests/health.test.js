@@ -2,8 +2,8 @@
 // Made-up export.xml in the Health app's format, zipped in memory, read by docs/health.js.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { deflateRawSync, crc32 } from "node:zlib";
 import { importHealthExport } from "../docs/health.js";
+import { zip } from "./helpers/zip.js";
 
 const now = new Date("2026-03-10T12:00:00Z");
 const rec = (type, start, end, value, extra = "") =>
@@ -49,19 +49,6 @@ const xml = [
   `</HealthData>\n`,
 ].join("\n");
 
-/** Minimal zip writer: one entry, deflated. */
-function zip(name, text) {
-  const data = Buffer.from(text), packed = deflateRawSync(data), n = Buffer.from(name), crc = crc32(data);
-  const local = Buffer.alloc(30); local.writeUInt32LE(0x04034b50, 0); local.writeUInt16LE(20, 4); local.writeUInt16LE(8, 8);
-  local.writeUInt32LE(crc, 14); local.writeUInt32LE(packed.length, 18); local.writeUInt32LE(data.length, 22); local.writeUInt16LE(n.length, 26);
-  const central = Buffer.alloc(46); central.writeUInt32LE(0x02014b50, 0); central.writeUInt16LE(20, 6); central.writeUInt16LE(8, 10);
-  central.writeUInt32LE(crc, 16); central.writeUInt32LE(packed.length, 20); central.writeUInt32LE(data.length, 24); central.writeUInt16LE(n.length, 28);
-  const cdOffset = 30 + n.length + packed.length;
-  const end = Buffer.alloc(22); end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(1, 8); end.writeUInt16LE(1, 10);
-  end.writeUInt32LE(46 + n.length, 12); end.writeUInt32LE(cdOffset, 16);
-  return new Blob([local, n, packed, central, n, end]);
-}
-
 function check(r) {
   const d = r.days;
   assert.equal(d["2026-03-09"].restingHR, 55);
@@ -79,6 +66,7 @@ function check(r) {
   assert.deepEqual(r.workouts.map(w => [w.name, w.durationMinutes, w.energyKcal, w.averageHeartRate, w.maxHeartRate]),
     [["Running", 30, 320, 142, 171], ["Kickboxing", 20, 150, null, null]]);
   assert.ok(Math.abs(r.workouts[0].distanceKm - 4.988966) < 1e-5 && r.workouts[1].distanceKm === null);
+  assert.deepEqual(r.notes, []);
 }
 
 test("reads export.zip", async () => {

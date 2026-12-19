@@ -12,6 +12,7 @@ What changed in each release of Strain, for both the iPhone app and the web vers
 
 ### Changed
 
+- Web: importing an Apple Health export now copes with odd files. A file cut off partway keeps everything before the cut, records repeated in the export or recorded by two watches (energy, sleep, workouts) are counted once, records with a missing or unreadable date or number are skipped instead of stopping the import, times with unusual offsets or no offset read correctly, and exports whose file has another name in some languages (e.g. exportar.xml) are found. Settings > Apple Health lists in plain words what was skipped, and says when the export has no sleep at all.
 - The Log screen now says why a set wasn't added (for example a weight over 1,000 kg) instead of saving it.
 
 ## v1.1 (2026-12-12)
