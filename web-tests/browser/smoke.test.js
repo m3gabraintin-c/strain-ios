@@ -133,3 +133,23 @@ test("start a routine in one tap, reorder and skip for today, then end it", asyn
   assert.equal((await chips()).length, 3);
   assert.deepEqual(problems, []);
 });
+
+test("training calendar: shaded days with words, tap one for its sessions", async t => {
+  const now = Date.now();
+  const { page, problems } = await open(t, { fn: seed, arg: { now } });
+  await page.click(`.tabs a[data-tab="workouts"]`);
+  await page.click(".segmented button:has-text('Calendar')");
+  // Sessions every other day with effort 6–8, so this month or last has days marked Mod or Hard.
+  let days = page.locator("button.cal-day");
+  if (!(await days.count())) { await page.click("button[aria-label='Previous month']"); days = page.locator("button.cal-day"); }
+  assert.ok((await days.count()) > 0, "some days are marked");
+  for (const word of await days.locator("small").allTextContents()) assert.ok(["Mod", "Hard"].includes(word), word);
+  assert.match(await days.first().getAttribute("aria-label"), /1 workout, hardest effort [678] of 10, (moderate|hard)\. Shows sessions/);
+  await days.first().click();
+  await page.waitForSelector("#sheet[open]");
+  await page.click("#sheet-body button:has-text('Strength session')");
+  await page.waitForSelector("#sheet-title:has-text('Strength session')");
+  await page.click("#sheet-done");
+  await page.click("button[aria-label='Next month']");
+  assert.deepEqual(problems, []);
+});

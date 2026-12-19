@@ -1,5 +1,5 @@
 // Offline support: network first so updates arrive at once, cached copy when offline.
-const CACHE = "strain-v12";
+const CACHE = "strain-v13";
 const FILES = ["./", "index.html", "style.css", "app.js", "ui.js", "today.js", "log.js", "workouts.js", "trends.js", "food.js", "settings.js", "engine.js", "health.js", "foods.json", "manifest.webmanifest", "icon-192.png", "icon-512.png", "apple-touch-icon.png", "sample-today.png"];
 self.addEventListener("install", e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting())));
 self.addEventListener("activate", e => e.waitUntil(caches.keys()

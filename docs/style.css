@@ -220,3 +220,19 @@ input[type=search] { font: inherit; width: 100%; padding: 11px 14px; border-radi
 .month button.today { outline: 1.5px solid var(--text); outline-offset: -1.5px; }
 .month button:disabled { opacity: .35; cursor: default; }
 .scan video { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 14px; background: #000; }
+
+/* Training calendar (Workouts → Calendar): shade by the day's hardest effort, with the word underneath */
+.month-nav { justify-content: space-between; align-items: center; }
+.month-nav h3 { margin: 0; }
+.month-nav button { font: inherit; font-size: 1.2rem; min-width: 44px; min-height: 44px; border: 0; border-radius: 10px; background: var(--tile); color: var(--text); cursor: pointer; }
+.month-cal { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.month-cal > small { text-align: center; color: var(--muted); font-size: .7rem; }
+.cal-day { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 48px; padding: 2px 0; border: 0;
+  border-radius: 9px; font: inherit; color: var(--text); background: color-mix(in srgb, var(--strength) var(--pct, 0%), var(--tile)); }
+.cal-day b { font-size: .85rem; font-variant-numeric: tabular-nums; }
+.cal-day small { font-size: .62rem; font-weight: 600; line-height: 1.1; }
+button.cal-day { cursor: pointer; }
+.cal-day.deep { color: #111; }
+.cal-day.out { opacity: .4; }
+.cal-day.today { outline: 2px solid var(--text); outline-offset: -2px; }
+@media (prefers-color-scheme: light) { .cal-day.deep { color: #fff; } }

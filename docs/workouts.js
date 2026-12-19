@@ -75,8 +75,8 @@ function oneRepMaxCard(ex, recs, keys) {
 let workoutsView = "history";
 export const showProgress = () => { workoutsView = "progress"; };   // for refresh(), which can't assign it from app.js
 export function renderWorkouts() {
-  return [segmented([["history", "History"], ["progress", "Progress"]], workoutsView, v => { workoutsView = v; refresh(); }, "Show"),
-          workoutsView === "progress" ? renderProgress() : workoutHistory()];
+  return [segmented([["history", "History"], ["calendar", "Calendar"], ["progress", "Progress"]], workoutsView, v => { workoutsView = v; refresh(); }, "Show"),
+          workoutsView === "progress" ? renderProgress() : workoutsView === "calendar" ? renderCalendar() : workoutHistory()];
 }
 
 /** Emoji for a workout name (workoutSymbol in DesignSystem.swift). */
@@ -87,44 +87,50 @@ function workoutGlyph(name) {
   return map.find(([k]) => n.includes(k))?.[1] ?? "💪";
 }
 
+/** Apple Health workouts and logged strength sessions with sets, newest first. */
+const allEntries = () => [...workouts().map(w => ({ w, date: w.start })),
+                        ...db.sessions.filter(x => x.sets.length).map(x => ({ session: x, date: refToMs(x.date) }))].sort((a, b) => b.date - a.date);
+const longestWorkout = () => Math.max(1, ...workouts().map(w => w.durationMinutes || 0));
+
+/** One workout or session in a list; opens its details. */
+function entryRow(e, longest) {
+  if (e.w) {
+    const w = e.w;
+    return h("button", { class: "item", type: "button", onclick: () => openSheet("Workout", () => workoutDetail(w, longest)),
+        "aria-label": `${w.name}, ${shortDate(w.start)}, ${durationText(w.durationMinutes)}. Shows details` },
+      h("span", { class: "chip-icon", style: "--c:var(--recovery)", "aria-hidden": "true" }, workoutGlyph(w.name)),
+      h("span", { class: "grow" }, h("b", { style: "font-size:.9rem" }, w.name), h("small", null, `${dayText(E.dayKey(new Date(w.start)))} ${timeText(w.start)}`),
+        h("small", null, [durationText(w.durationMinutes), w.energyKcal != null && formatted(w.energyKcal, 0, "kcal"),
+                          w.averageHeartRate != null && `avg ${formatted(w.averageHeartRate, 0, "bpm")}`].filter(Boolean).join(" · "))),
+      h("span", { class: "chev", "aria-hidden": "true" }, "›"));
+  }
+  const x = e.session, names = [...new Set(x.sets.map(t => exById(t.exerciseID)?.name).filter(Boolean))].sort().slice(0, 3).join(", ");
+  return h("button", { class: "item", type: "button", onclick: () => openSheet("Strength session", () => strengthDetail(x.id)),
+      "aria-label": `Strength session, ${shortDate(e.date)}, ${plural(x.sets.length, "set")}. Shows details` },
+    h("span", { class: "chip-icon", style: "--c:var(--strength)", "aria-hidden": "true" }, "🏋"),
+    h("span", { class: "grow" }, h("b", { style: "font-size:.9rem" }, "Strength session"), h("small", null, `${dayText(sessionDay(x))} ${timeText(e.date)}`),
+      h("small", null, [x.durationMinutes != null && durationText(x.durationMinutes), plural(x.sets.length, "set"), names].filter(Boolean).join(" · "))),
+    h("span", { class: "chev", "aria-hidden": "true" }, "›"));
+}
+
 function workoutHistory() {
-  const entries = [...workouts().map(w => ({ w, date: w.start })),
-                   ...db.sessions.filter(x => x.sets.length).map(x => ({ session: x, date: refToMs(x.date) }))].sort((a, b) => b.date - a.date);
+  const entries = allEntries();
   const imp = health.imported;
   if (!entries.length) return card(header("No workouts yet", { color: "recovery", glyph: "🏃" }),
     caption("Workouts from your Apple Health import (for example from an Apple Watch or the Fitness app) and strength sessions you log here show up in this list."),
     !imp && h("button", { class: "btn", type: "button", onclick: () => openSheet("Import from Apple Health", importSheet) }, "Import from Apple Health"));
-  const longest = Math.max(1, ...workouts().map(w => w.durationMinutes || 0));
+  const longest = longestWorkout();
   const months = new Map();
   for (const e of entries) {
     const d = new Date(e.date), k = `${d.getFullYear()}-${d.getMonth()}`;
     if (!months.has(k)) months.set(k, []);
     months.get(k).push(e);
   }
-  const row = e => {
-    if (e.w) {
-      const w = e.w;
-      return h("button", { class: "item", type: "button", onclick: () => openSheet("Workout", () => workoutDetail(w, longest)),
-          "aria-label": `${w.name}, ${shortDate(w.start)}, ${durationText(w.durationMinutes)}. Shows details` },
-        h("span", { class: "chip-icon", style: "--c:var(--recovery)", "aria-hidden": "true" }, workoutGlyph(w.name)),
-        h("span", { class: "grow" }, h("b", { style: "font-size:.9rem" }, w.name), h("small", null, `${dayText(E.dayKey(new Date(w.start)))} ${timeText(w.start)}`),
-          h("small", null, [durationText(w.durationMinutes), w.energyKcal != null && formatted(w.energyKcal, 0, "kcal"),
-                            w.averageHeartRate != null && `avg ${formatted(w.averageHeartRate, 0, "bpm")}`].filter(Boolean).join(" · "))),
-        h("span", { class: "chev", "aria-hidden": "true" }, "›"));
-    }
-    const x = e.session, names = [...new Set(x.sets.map(t => exById(t.exerciseID)?.name).filter(Boolean))].sort().slice(0, 3).join(", ");
-    return h("button", { class: "item", type: "button", onclick: () => openSheet("Strength session", () => strengthDetail(x.id)),
-        "aria-label": `Strength session, ${shortDate(e.date)}, ${plural(x.sets.length, "set")}. Shows details` },
-      h("span", { class: "chip-icon", style: "--c:var(--strength)", "aria-hidden": "true" }, "🏋"),
-      h("span", { class: "grow" }, h("b", { style: "font-size:.9rem" }, "Strength session"), h("small", null, `${dayText(sessionDay(x))} ${timeText(e.date)}`),
-        h("small", null, [x.durationMinutes != null && durationText(x.durationMinutes), plural(x.sets.length, "set"), names].filter(Boolean).join(" · "))),
-      h("span", { class: "chev", "aria-hidden": "true" }, "›"));
-  };
   return [
     weeklySummaryCard(entries.map(e => e.w ? [e.date, e.w.name, e.w.durationMinutes] : [e.date, "Strength", e.session.durationMinutes])),
     [...months.values()].map(items => [
       h("h2", { class: "section-title" }, `${new Date(items[0].date).toLocaleDateString(undefined, { month: "long", year: "numeric" })} · ${plural(items.length, "workout")}`),
-      card(h("div", { class: "list" }, items.map(row)))]),
+      card(h("div", { class: "list" }, items.map(e => entryRow(e, longest))))]),
     imp ? caption(`Apple Health workouts from your import on ${shortDate(imp.importedAt)}, covering the ${HISTORY_DAYS} days before it. Import again for newer ones.`)
         : caption("Import from Apple Health (Settings) to add workouts from your Apple Watch or the Fitness app."),
   ];
@@ -151,6 +157,45 @@ function weeklySummaryCard(items) {
       grid.slice(0, 7).map(k => h("small", { "aria-hidden": "true" }, E.keyToDate(k).toLocaleDateString(undefined, { weekday: "narrow" }))),
       grid.map(k => h("i", { class: [days.has(k) && "on", k === t && "today", k > t && "future"].filter(Boolean).join(" "), "aria-hidden": "true" }))),
     caption(streak ? "Streak: weeks in a row with at least one workout. Rest days are part of training; they don't break it." : "Your streak starts with the first week that has a workout."));
+}
+
+// ============================================================ Training calendar (TrainingCalendarView in WorkoutsScreen.swift)
+
+let calMonth = null;   // [year, month 0–11]; null is this month
+const entryDay = e => (e.w ? E.dayKey(new Date(e.date)) : sessionDay(e.session));
+
+function renderCalendar() {
+  const now = new Date(), [y, m] = calMonth ?? [now.getFullYear(), now.getMonth()], entries = allEntries(), t = today();
+  const days = E.trainingMonth(y, m, firstWeekday, entries.map(e => ({ day: entryDay(e), effort: e.w ? null : e.session.effort ?? null })));
+  const step = n => { const d = new Date(y, m + n, 1); calMonth = [d.getFullYear(), d.getMonth()]; refresh(); };
+  const shown = days.filter(d => d.inMonth && d.workouts), title = new Date(y, m, 1).toLocaleDateString(undefined, { month: "long", year: "numeric" });
+  const cell = d => {
+    const date = E.keyToDate(d.key), band = d.band && E.EFFORT_BANDS[d.band];
+    const cls = ["cal-day", !d.inMonth && "out", d.key === t && "today", band && band.shade >= 0.75 && "deep"].filter(Boolean).join(" ");
+    const kids = [h("b", null, String(date.getDate())), h("small", null, band ? band.short : "\u00a0")];
+    if (!band) return h("div", { class: cls, "aria-hidden": "true" }, kids);
+    return h("button", { type: "button", class: cls, style: `--pct:${Math.round(band.shade * 100)}%`,
+        "aria-label": `${longDate(date)}: ${plural(d.workouts, "workout")}, ${d.effort != null ? `hardest effort ${d.effort} of 10, ${band.label}` : band.label}. Shows sessions`,
+        onclick: () => openSheet(dayText(d.key), () => trainingDay(d.key)) }, kids);
+  };
+  return [
+    card(h("div", { class: "row month-nav" },
+        h("button", { type: "button", "aria-label": "Previous month", onclick: () => step(-1) }, "‹"),
+        h("h3", null, title),
+        h("button", { type: "button", "aria-label": "Next month", onclick: () => step(1) }, "›")),
+      caption(shown.length ? `${plural(shown.length, "training day")}, ${plural(shown.reduce((a, d) => a + d.workouts, 0), "workout")}` : "No workouts this month."),
+      h("div", { class: "month-cal" },
+        days.slice(0, 7).map(d => h("small", { "aria-hidden": "true" }, E.keyToDate(d.key).toLocaleDateString(undefined, { weekday: "narrow" }))),
+        days.map(cell)),
+      caption("Each day shows its hardest session's effort: Easy 1–3, Mod 4–6, Hard 7–8, Max 9–10. Done means a workout with no effort entered, such as one from Apple Health. Tap a day for its sessions.")),
+  ];
+}
+
+/** Everything logged on one day (the sheet a calendar day opens). */
+function trainingDay(key) {
+  const items = allEntries().filter(e => entryDay(e) === key).reverse(), longest = longestWorkout();
+  if (!items.length) return caption("Nothing logged on this day any more.");
+  return card(h("div", { class: "list" }, items.map(e => entryRow(e, longest))));
 }
 
 const ZONES = [["Easy", "hrv"], ["Light", "good"], ["Moderate", "okay"], ["Hard", "load"], ["Maximum", "heart"]];
