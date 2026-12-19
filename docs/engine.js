@@ -326,16 +326,18 @@ export const band = score => (score >= 67 ? "good" : score >= 34 ? "okay" : "low
 
 // ---------- sleep timing, sleep debt, one-rep max (SleepMath.timing/debt, ProgressMath.estimatedOneRepMax) ----------
 
-/** Minutes after noon, so bedtimes either side of midnight average sensibly (11 pm = 660, 1 am = 780). */
-export const fromNoon = ms => { const d = new Date(ms), m = d.getHours() * 60 + d.getMinutes() + d.getSeconds() / 60; return (m < 720 ? m + 1440 : m) - 720; };
+/** Minutes after noon by the clock, so bedtimes either side of midnight average sensibly (11 pm = 660, 1 am = 780). */
+export const fromNoon = ms => { const d = new Date(ms), m = d.getHours() * 60 + d.getMinutes() + d.getSeconds() / 60 + d.getMilliseconds() / 6e4; return (m < 720 ? m + 1440 : m) - 720; };
 
-/** { bedtime, wake, bedtimeSD, wakeSD, nights, word } from nights with start/end in ms; null under 3 nights. */
+/** Sleep consistency (SleepMath.timing): { bedtime, wake, bedtimeSD, wakeSD, nights, variation, word, sentence } from nights
+ *  with start/end in ms. Missing nights are simply absent; null under 3 nights. */
 export function sleepTiming(nights) {
   if (nights.length < 3) return null;
   const stats = xs => { const m = mean(xs); return [m, Math.sqrt(xs.reduce((a, x) => a + (x - m) ** 2, 0) / (xs.length - 1))]; };
   const [bedtime, bedtimeSD] = stats(nights.map(n => fromNoon(n.start))), [wake, wakeSD] = stats(nights.map(n => fromNoon(n.end)));
-  const v = (bedtimeSD + wakeSD) / 2;
-  return { bedtime, wake, bedtimeSD, wakeSD, nights: nights.length, word: v <= 30 ? "Steady" : v <= 60 ? "Fairly steady" : "Irregular" };
+  const variation = (bedtimeSD + wakeSD) / 2, word = variation <= 30 ? "Steady" : variation <= 60 ? "Fairly steady" : "Irregular";
+  const sentence = `Over ${nights.length} nights, your bedtime varied by about ${Math.round(bedtimeSD)} min and your wake time by about ${Math.round(wakeSD)} min, so your sleep times are ${word.toLowerCase()}.`;
+  return { bedtime, wake, bedtimeSD, wakeSD, nights: nights.length, variation, word, sentence };
 }
 
 /** Hours short of the target, added up. Nights above target don't pay debt back. */

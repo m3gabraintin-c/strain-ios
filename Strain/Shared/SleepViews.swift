@@ -210,8 +210,8 @@ struct SleepPatternCard: View {
                         StatTile(title: "Consistency", value: t.word, detail: "\(t.nights) nights")
                     }
                 }
-                if SleepMath.timing(recent, calendar: calendar) != nil {
-                    Caption("Going to bed and waking at similar times each day helps you feel rested, even with the same hours of sleep. Steady: within about 30 minutes.")
+                if let t = SleepMath.timing(recent, calendar: calendar) {
+                    Caption("\(t.sentence) Going to bed and waking at similar times each day helps you feel rested, even with the same hours of sleep. Steady: within about 30 minutes.")
                 }
                 if recent.contains(where: \.hasStages) { stageChart(recent) }
             }

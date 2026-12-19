@@ -166,6 +166,29 @@ for _ in 0..<60 {
     ])
 }
 
-let out: [String: Any] = ["feel": feel, "engine": engineCases, "sleep": sleepCases, "progress": progressCases, "stages": stageCases]
+// Sleep consistency: up to 14 nights, some missing, bedtimes either side of midnight. Own seed, so the other cases stay the same.
+var timingRng = RNG(state: 1416)
+var timingCases: [[String: Any]] = []
+for n in 0..<120 {
+    let end = shift(origin, timingRng.int(0, 300))
+    let keep = [0.95, 0.7, 0.4, 0.15][n % 4]               // how many of the 14 nights have sleep
+    let usualBed = timingRng.range(-180, 120), usualWake = timingRng.range(300, 600)   // minutes from midnight
+    let spread = [5.0, 30, 60, 150][n / 4 % 4]
+    var nights: [SleepNight] = []
+    for i in 0..<14 where timingRng.chance(keep) {
+        let day = shift(end, -i)
+        let start = day.addingTimeInterval((usualBed + timingRng.range(-spread, spread)).rounded() * 60)
+        let wake = day.addingTimeInterval((usualWake + timingRng.range(-spread, spread)).rounded() * 60)
+        nights.append(SleepNight(wakeDay: day, start: start, end: wake, hours: [.core: wake.timeIntervalSince(start) / 3600]))
+    }
+    let t = SleepMath.timing(nights, calendar: cal)
+    timingCases.append([
+        "nights": nights.map { ["start": $0.start.timeIntervalSince1970 * 1000, "end": $0.end.timeIntervalSince1970 * 1000] },
+        "expected": t.map { ["bedtime": round6($0.bedtime), "wake": round6($0.wake), "bedtimeSD": round6($0.bedtimeSD), "wakeSD": round6($0.wakeSD),
+                             "nights": $0.nights, "word": $0.word, "sentence": $0.sentence] as [String: Any] } ?? NSNull(),
+    ])
+}
+
+let out: [String: Any] = ["feel": feel, "engine": engineCases, "sleep": sleepCases, "progress": progressCases, "stages": stageCases, "timing": timingCases]
 let data = try JSONSerialization.data(withJSONObject: out, options: [.sortedKeys])
 FileHandle.standardOutput.write(data)

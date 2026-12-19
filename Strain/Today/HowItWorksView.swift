@@ -29,6 +29,9 @@ struct HowItWorksView: View {
                 Text("Last 7 days more than 30% above your usual training (load ratio above 1.3): one level easier. More than 50% above: always Do less.")
                 Text("“I'm sick, sore or injured” overrides everything: Rest today.")
             }
+            Section("Sleep") {
+                Text("Sleep consistency: from the last 14 nights with sleep (at least 3; nights with no sleep are left out, not counted as zero), the standard deviation of the time you fell asleep and of the time you woke, in minutes. Times are measured from noon, so 11 pm and 1 am average to midnight rather than noon. The average of the two is the variation: up to 30 minutes is steady, up to 60 fairly steady, more is irregular.")
+            }
             Section("Weekly summary") {
                 Text("Monday to Sunday. Sessions count when they have at least one set. Average sleep uses only nights with sleep. Each day's call is worked out from that day's data, the same way as Today; days without enough data aren't counted. Only today's sick toggle is kept, so earlier sick days show their usual call.")
             }
