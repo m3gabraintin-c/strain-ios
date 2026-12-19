@@ -6,6 +6,7 @@ What changed in each release of Strain, for both the iPhone app and the web vers
 
 ### Added
 
+- **Training calendar** (iPhone and web): Workouts > Calendar shows a month at a time, marking days with logged sessions and Apple Health workouts. Each day is shaded by its hardest session's effort and labelled Easy, Mod, Hard or Max (Done when no effort was entered), so colour isn't the only signal. Tap a day to see its sessions.
 - **Sunday summary** (iPhone, off by default): turn it on in Settings > Weekly summary for a notification at 6 PM every Sunday with the week in one line: sessions, sets, average sleep and how many days were do more, keep steady or do less. Tapping it opens a This week screen with the same numbers, also reachable from Settings.
 - **Siri and Shortcuts**: "Log a set" (exercise, reps, weight, optional note), "Start a session" and "Get today's call". They work as soon as the app is installed, for example "Hey Siri, log a set in Strain". Logging from Siri uses the same checks as the Add set button (0 to 1,000 reps, 0 to 1,000 kg, no archived exercises) and also announces personal bests. Weight is in your chosen unit; leave it out to reuse your last weight for that exercise.
 

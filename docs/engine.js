@@ -413,3 +413,31 @@ export function planNext(p, current, done) {
   const list = planRemaining(p), i = list.indexOf(current), start = i < 0 ? 0 : i + 1;
   return [...list.slice(start), ...list.slice(0, start)].find(id => !done.has(id) && id !== current) ?? null;
 }
+
+// ============================================================ Training calendar (TrainingCalendar.swift)
+// Shade and word for the hardest workout of a day, so colour is never the only signal.
+
+export const EFFORT_BANDS = {
+  unrated: { short: "Done", label: "effort not entered", shade: 0.2 },
+  easy: { short: "Easy", label: "easy", shade: 0.35 },
+  moderate: { short: "Mod", label: "moderate", shade: 0.55 },
+  hard: { short: "Hard", label: "hard", shade: 0.75 },
+  max: { short: "Max", label: "maximum", shade: 1 },
+};
+/** Session effort 1–10: 1–3 easy, 4–6 moderate, 7–8 hard, 9–10 max. null is unrated. */
+export const effortBand = e => (e == null ? "unrated" : e <= 3 ? "easy" : e <= 6 ? "moderate" : e <= 8 ? "hard" : "max");
+/** Whole weeks covering month `month0` (0–11) of `year`, from `firstDay` (1 = Monday ... 7 = Sunday).
+ *  entries: [{ day: "2026-12-03", effort: 1–10 | null }]. Returns [{ key, inMonth, workouts, effort, band }]. */
+export function trainingMonth(year, month0, firstDay, entries) {
+  const byDay = new Map();
+  for (const e of entries) { if (!byDay.has(e.day)) byDay.set(e.day, []); byDay.get(e.day).push(e.effort); }
+  const start = weekStart(new Date(year, month0, 1), firstDay), last = dayKey(new Date(year, month0 + 1, 0));
+  const end = shiftKey(weekStart(keyToDate(last), firstDay), 6), prefix = `${year}-${pad(month0 + 1)}-`;
+  const out = [];
+  for (let k = start; k <= end; k = shiftKey(k, 1)) {
+    const efforts = byDay.get(k) ?? [], rated = efforts.filter(e => e != null);
+    const effort = rated.length ? Math.max(...rated) : null;
+    out.push({ key: k, inMonth: k.startsWith(prefix), workouts: efforts.length, effort, band: efforts.length ? effortBand(effort) : null });
+  }
+  return out;
+}
