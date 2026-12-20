@@ -189,6 +189,162 @@ for n in 0..<120 {
     ])
 }
 
-let out: [String: Any] = ["feel": feel, "engine": engineCases, "sleep": sleepCases, "progress": progressCases, "stages": stageCases, "timing": timingCases]
+// ---------- Edge cases ----------
+// Targeted cases for the rules most likely to drift between Swift and JS: missing HRV, under 14 days of data, the sick
+// toggle, zero sleep, huge load spikes, numbers typed in other units (kJ, lb) and Melbourne's daylight saving changes.
+// Own seed, so every section above stays the same. "tz" names the time zone the JS test must run each case in.
+let melbourne: Calendar = {
+    var c = Calendar(identifier: .gregorian)
+    c.timeZone = TimeZone(identifier: "Australia/Melbourne")!
+    c.firstWeekday = 2
+    return c
+}()
+func keyIn(_ c: Calendar, _ d: Date) -> String { d.formatted(Date.ISO8601FormatStyle(timeZone: c.timeZone).year().month().day()) }
+func shiftIn(_ c: Calendar, _ d: Date, _ n: Int) -> Date { c.date(byAdding: .day, value: n, to: d)! }
+// Melbourne's clocks go back on the first Sunday in April and forward on the first Sunday in October.
+let dstChanges = [(2026, 4, 5), (2026, 10, 4), (2027, 4, 4)].map { melbourne.date(from: DateComponents(year: $0.0, month: $0.1, day: $0.2))! }
+let lbToKg = 0.45359237, kJPerKcal = 4.184
+
+func assessmentJSON(_ a: Assessment) -> [String: Any] {
+    var status = "", advice: Any = NSNull(), baselineDays: Any = NSNull()
+    switch a.status {
+    case .recommendation(let x): status = "recommendation"; advice = adviceKey(x)
+    case .buildingBaseline(let d): status = "buildingBaseline"; baselineDays = d
+    case .notEnoughData: status = "notEnoughData"
+    }
+    return [
+        "status": status, "advice": advice, "baselineDays": baselineDays,
+        "recovery": opt(a.recovery.map(round6)),
+        "components": a.components.map { ["kind": kindKey($0.kind), "value": round6($0.value), "score": round6($0.score),
+                                           "baselineMean": opt($0.baselineMean.map(round6)), "baselineSD": opt($0.baselineSD.map(round6))] },
+        "activityRatio": opt(a.load.activityRatio.map(round6)), "strengthRatio": opt(a.load.strengthRatio.map(round6)),
+        "reasons": a.reasons, "notes": a.notes,
+    ]
+}
+
+var edgeRng = RNG(state: 1717)
+let scenarios = ["missingHRV", "shortHistory", "sick", "zeroSleep", "loadSpike", "units", "melbourneDST"]
+var edgeEngine: [[String: Any]] = []
+for n in 0..<(80 * scenarios.count) {
+    let scenario = scenarios[n % scenarios.count], variant = n / scenarios.count
+    let c = scenario == "melbourneDST" ? melbourne : cal
+    let today = scenario == "melbourneDST" ? shiftIn(c, dstChanges[variant % dstChanges.count], edgeRng.int(-20, 40))
+                                           : shiftIn(c, origin, edgeRng.int(0, 300))
+    let hrvMean = edgeRng.range(25, 90), rhrMean = edgeRng.range(45, 70), kcalMean = edgeRng.range(200, 900)
+    let span = scenario == "shortHistory" ? edgeRng.int(0, 16) : 40          // days of history before today
+    var firstLog: Date? = edgeRng.chance(0.6) ? shiftIn(c, today, -edgeRng.int(0, 60)) : nil
+    if scenario == "shortHistory", firstLog != nil { firstLog = shiftIn(c, today, -edgeRng.int(0, 16)) }
+    if scenario == "loadSpike", variant % 2 == 1 { firstLog = shiftIn(c, today, -edgeRng.int(15, 60)) }
+    let randomSick = edgeRng.chance(0.03)
+    let sick = scenario == "sick" || randomSick
+    let checkIns = [0.0, 0.5, 1.0][variant % 3]
+    var days: [DayMetrics] = []
+    var jsDays: [String: Any] = [:]
+    for i in 0...span {
+        let d = shiftIn(c, today, -i)
+        if !edgeRng.chance(0.92) { continue }
+        var hrv: Double? = edgeRng.chance(0.85) ? edgeRng.range(hrvMean * 0.6, hrvMean * 1.4) : nil
+        let rhr: Double? = edgeRng.chance(0.85) ? edgeRng.range(rhrMean - 6, rhrMean + 6) : nil
+        var sleep: Double? = edgeRng.chance(0.85) ? edgeRng.range(4, 10) : nil
+        var kcal: Double? = edgeRng.chance(0.85) ? edgeRng.range(0, kcalMean * 1.2) : nil
+        let logged = firstLog.map { d >= $0 } ?? false
+        var load: Double? = logged && edgeRng.chance(0.4) ? Double(edgeRng.int(10, 90) * edgeRng.int(1, 10)) : nil
+        let feel: Double? = edgeRng.chance(checkIns)
+            ? RecommendationEngine.feelScore(sleepQuality: edgeRng.int(1, 5), energy: edgeRng.int(1, 5), soreness: edgeRng.int(1, 5)) : nil
+        switch scenario {
+        case "missingHRV":   // even variants: never any HRV; odd: none today and only some days before
+            if variant % 2 == 0 || i == 0 || edgeRng.chance(0.5) { hrv = nil }
+        case "zeroSleep":
+            if (i == 0 && variant % 2 == 0) || edgeRng.chance(0.3) { sleep = 0 }
+            if edgeRng.chance(0.2) { kcal = 0 }
+        case "loadSpike":    // the last three days 5 to 50 times the usual; even variants rest the week before
+            if (1...3).contains(i) {
+                kcal = kcalMean * edgeRng.range(5, 50)
+                if logged { load = Double(edgeRng.int(1_000, 100_000)) }
+            } else if variant % 2 == 0, (4...10).contains(i) {
+                kcal = 0
+                load = nil
+            }
+        case "units":        // energy typed in whole kilojoules
+            if let k = kcal { kcal = (k * kJPerKcal).rounded() / kJPerKcal }
+        default: break
+        }
+        days.append(DayMetrics(day: d, hrvMs: hrv, restingHR: rhr, sleepHours: sleep, activeEnergyKcal: kcal, strengthLoad: load, feel: feel))
+        jsDays[keyIn(c, d)] = ["hrvMs": opt(hrv), "restingHR": opt(rhr), "sleepHours": opt(sleep), "activeEnergyKcal": opt(kcal),
+                               "strengthLoad": opt(load), "feel": opt(feel), "sleepNight": NSNull()]
+    }
+    let target = [7.0, 7.5, 8.0, 8.5, 9.0][edgeRng.int(0, 4)]
+    let a = RecommendationEngine(calendar: c, sleepTargetHours: target)
+        .assess(today: today, days: days, firstLogDay: firstLog, sickOrInjured: sick)
+    edgeEngine.append([
+        "scenario": scenario, "tz": c.timeZone.identifier,
+        "input": ["today": keyIn(c, today), "days": jsDays, "firstLogDay": firstLog.map { keyIn(c, $0) as Any } ?? NSNull(),
+                  "sick": sick, "sleepTarget": target],
+        "expected": assessmentJSON(a),
+    ])
+}
+
+// Sleep merged across the nights the clocks change in Melbourne.
+var edgeSleep: [[String: Any]] = []
+for n in 0..<40 {
+    var t = dstChanges[n % dstChanges.count].addingTimeInterval(edgeRng.range(-30, 6) * 3600)
+    var intervals: [DateInterval] = []
+    for _ in 0..<edgeRng.int(1, 20) {
+        t = t.addingTimeInterval(edgeRng.range(-1800, 3 * 3600))
+        intervals.append(DateInterval(start: t, duration: edgeRng.range(300, 3 * 3600)))
+    }
+    let out = SleepMath.hoursByWakeDay(intervals, calendar: melbourne)
+    edgeSleep.append([
+        "tz": melbourne.timeZone.identifier,
+        "intervals": intervals.map { ["start": $0.start.timeIntervalSince1970 * 1000, "end": $0.end.timeIntervalSince1970 * 1000] },
+        "expected": Dictionary(uniqueKeysWithValues: out.map { (keyIn(melbourne, $0.key), round6($0.value)) }),
+    ])
+}
+
+// Sleep consistency over two weeks that include a daylight saving change.
+var edgeTiming: [[String: Any]] = []
+for n in 0..<40 {
+    let end = shiftIn(melbourne, dstChanges[n % dstChanges.count], edgeRng.int(-3, 12))
+    let usualBed = edgeRng.range(-180, 120), usualWake = edgeRng.range(300, 600)
+    let spread = [5.0, 30, 60, 150][n % 4]
+    var nights: [SleepNight] = []
+    for i in 0..<14 where edgeRng.chance(0.85) {
+        let day = shiftIn(melbourne, end, -i)
+        let start = day.addingTimeInterval((usualBed + edgeRng.range(-spread, spread)).rounded() * 60)
+        let wake = day.addingTimeInterval((usualWake + edgeRng.range(-spread, spread)).rounded() * 60)
+        nights.append(SleepNight(wakeDay: day, start: start, end: wake, hours: [.core: wake.timeIntervalSince(start) / 3600]))
+    }
+    let t = SleepMath.timing(nights, calendar: melbourne)
+    edgeTiming.append([
+        "tz": melbourne.timeZone.identifier,
+        "nights": nights.map { ["start": $0.start.timeIntervalSince1970 * 1000, "end": $0.end.timeIntervalSince1970 * 1000] },
+        "expected": t.map { ["bedtime": round6($0.bedtime), "wake": round6($0.wake), "bedtimeSD": round6($0.bedtimeSD), "wakeSD": round6($0.wakeSD),
+                             "nights": $0.nights, "word": $0.word, "sentence": $0.sentence] as [String: Any] } ?? NSNull(),
+    ])
+}
+
+// Progress when the weight unit changes: some sets typed in pounds (stored as kg), some in kilograms.
+var edgeProgress: [[String: Any]] = []
+for n in 0..<40 {
+    let lbShare = [0.0, 0.5, 1.0, 0.5][n % 4]
+    let sets = (0..<edgeRng.int(1, 30)).map { _ in
+        SetRecord(date: origin.addingTimeInterval(edgeRng.range(0, 90 * 86400)), reps: edgeRng.int(1, 12),
+                  weightKg: edgeRng.chance(lbShare) ? Double(edgeRng.int(0, 80)) * 2.5 * lbToKg : Double(edgeRng.int(0, 80)) * 1.25)
+    }
+    let repsFirst = edgeRng.chance(0.5)
+    func json(_ s: SetRecord) -> [String: Any] { ["date": s.date.timeIntervalSince1970 * 1000, "reps": s.reps, "weightKg": s.weightKg] }
+    edgeProgress.append([
+        "tz": cal.timeZone.identifier,
+        "sets": sets.map(json), "repsFirst": repsFirst,
+        "best": ProgressMath.best(sets, repsFirst: repsFirst).map(json) ?? NSNull(),
+        "personalBests": ProgressMath.personalBests(sets, repsFirst: repsFirst).map(json),
+        "weeklyVolume": Dictionary(uniqueKeysWithValues: ProgressMath.weeklyVolume(sets, repsOnly: repsFirst, calendar: cal)
+            .map { (key($0.key), round6($0.value)) }),
+    ])
+}
+let edges: [String: Any] = ["engine": edgeEngine, "sleep": edgeSleep, "timing": edgeTiming, "progress": edgeProgress]
+
+let out: [String: Any] = ["feel": feel, "engine": engineCases, "sleep": sleepCases, "progress": progressCases, "stages": stageCases, "timing": timingCases,
+                          "edges": edges]
 let data = try JSONSerialization.data(withJSONObject: out, options: [.sortedKeys])
 FileHandle.standardOutput.write(data)
