@@ -27,6 +27,7 @@ if (diffs.length) {
     for (let i = 0; i < text.length; i += 32768) lines.push(text.slice(i, i + 32768));
     console.log(`\n----- golden section ${k} -----\n${lines.join("\n")}\n----- end ${k} -----`);
   }
-  process.exit(1);
+  process.exitCode = 1;   // not process.exit(), which can cut off the long output above when it goes to a pipe
+} else {
+  console.log("web-tests/golden.json matches StrainCore.");
 }
-console.log("web-tests/golden.json matches StrainCore.");
