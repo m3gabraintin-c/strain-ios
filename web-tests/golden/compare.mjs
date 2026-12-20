@@ -20,10 +20,14 @@ walk(fresh, committed, "golden");
 if (diffs.length) {
   console.error("web-tests/golden.json is out of date. Regenerate it with:\n  swift run --package-path web-tests/golden Golden > web-tests/golden.json\n");
   console.error(diffs.join("\n"));
-  // Print each section that differs in full, so a machine without Swift can copy it from the CI log.
+  // Print each section that differs in full, so a machine without Swift can copy it from the CI log. GitHub cuts log
+  // lines at 64 KB, so long sections come in 32 KB lines: join the lines between the markers with nothing in between.
   for (const k of Object.keys(fresh).filter(k => JSON.stringify(fresh[k]) !== JSON.stringify(committed[k]))) {
-    console.log(`\n----- golden section ${k} -----\n${JSON.stringify(fresh[k])}\n----- end ${k} -----`);
+    const text = JSON.stringify(fresh[k]), lines = [];
+    for (let i = 0; i < text.length; i += 32768) lines.push(text.slice(i, i + 32768));
+    console.log(`\n----- golden section ${k} -----\n${lines.join("\n")}\n----- end ${k} -----`);
   }
-  process.exit(1);
+  process.exitCode = 1;   // not process.exit(), which can cut off the long output above when it goes to a pipe
+} else {
+  console.log("web-tests/golden.json matches StrainCore.");
 }
-console.log("web-tests/golden.json matches StrainCore.");

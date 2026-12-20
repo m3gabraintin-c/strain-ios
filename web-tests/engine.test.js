@@ -7,20 +7,22 @@ import * as E from "../docs/engine.js";
 const golden = JSON.parse(readFileSync(new URL("golden.json", import.meta.url)));
 const near = (a, b, what) => (a === null || b === null) ? assert.equal(a, b, what) : assert.ok(Math.abs(a - b) < 1e-5, `${what}: ${a} vs ${b}`);
 
+function sameAssessment(input, x, i) {
+  const a = E.assess(input);
+  assert.equal(a.status, x.status, `case ${i} status`);
+  assert.equal(a.advice, x.advice, `case ${i} advice`);
+  assert.equal(a.baselineDays, x.baselineDays, `case ${i} baseline days`);
+  near(a.recovery, x.recovery, `case ${i} recovery`);
+  near(a.load.activityRatio, x.activityRatio, `case ${i} activity`);
+  near(a.load.strengthRatio, x.strengthRatio, `case ${i} strength`);
+  assert.equal(a.components.length, x.components.length, `case ${i} components`);
+  a.components.forEach((c, j) => { assert.equal(c.kind, x.components[j].kind, `case ${i} kind`); near(c.score, x.components[j].score, `case ${i} score`); });
+  assert.deepEqual(a.reasons, x.reasons, `case ${i} reasons`);
+  assert.deepEqual(a.notes, x.notes, `case ${i} notes`);
+}
+
 test("engine matches Swift", () => {
-  golden.engine.forEach(({ input, expected: x }, i) => {
-    const a = E.assess(input);
-    assert.equal(a.status, x.status, `case ${i} status`);
-    assert.equal(a.advice, x.advice, `case ${i} advice`);
-    assert.equal(a.baselineDays, x.baselineDays, `case ${i} baseline days`);
-    near(a.recovery, x.recovery, `case ${i} recovery`);
-    near(a.load.activityRatio, x.activityRatio, `case ${i} activity`);
-    near(a.load.strengthRatio, x.strengthRatio, `case ${i} strength`);
-    assert.equal(a.components.length, x.components.length, `case ${i} components`);
-    a.components.forEach((c, j) => { assert.equal(c.kind, x.components[j].kind); near(c.score, x.components[j].score, `case ${i} score`); });
-    assert.deepEqual(a.reasons, x.reasons, `case ${i} reasons`);
-    assert.deepEqual(a.notes, x.notes, `case ${i} notes`);
-  });
+  golden.engine.forEach(({ input, expected: x }, i) => sameAssessment(input, x, i));
 });
 
 test("check-in score matches Swift", () => {
@@ -115,4 +117,51 @@ test("food maths match Swift (FoodMathTests.swift)", () => {
   assert.equal(E.loggingStreak(days, "2026-03-01"), 3);
   assert.equal(E.loggingStreak(days, "2026-03-02"), 3);
   assert.equal(E.loggingStreak(days, "2026-03-03"), 0);
+});
+
+// golden.edges: targeted cases (missing HRV, short history, sick, zero sleep, load spikes, kJ and lb entries, Melbourne
+// daylight saving). Each case names the time zone Swift used; Node picks up a change to process.env.TZ straight away.
+function inTimeZone(tz, run) {
+  const was = process.env.TZ;
+  process.env.TZ = tz;
+  try { run(); } finally { if (was === undefined) delete process.env.TZ; else process.env.TZ = was; }
+}
+
+test("edge cases cover every scenario, 500 or more in all", () => {
+  const e = golden.edges;
+  assert.ok(e, "golden.json has an edges section");
+  const total = e.engine.length + e.sleep.length + e.timing.length + e.progress.length;
+  assert.ok(total >= 500, `only ${total} edge cases`);
+  const seen = new Set(e.engine.map(c => c.scenario));
+  for (const s of ["missingHRV", "shortHistory", "sick", "zeroSleep", "loadSpike", "units", "melbourneDST"]) assert.ok(seen.has(s), s);
+  assert.ok(e.engine.some(c => c.tz === "Australia/Melbourne") && e.sleep.length && e.timing.length, "Melbourne cases");
+});
+
+test("edge cases: engine matches Swift", () => {
+  golden.edges.engine.forEach(({ scenario, tz, input, expected: x }, i) => inTimeZone(tz, () => sameAssessment(input, x, `${i} (${scenario})`)));
+});
+
+test("edge cases: sleep across daylight saving changes matches Swift", () => {
+  golden.edges.sleep.forEach((c, i) => inTimeZone(c.tz, () => {
+    const got = E.sleepHoursByWakeDay(c.intervals);
+    assert.deepEqual(Object.keys(got).sort(), Object.keys(c.expected).sort(), `case ${i} days`);
+    for (const k in got) near(got[k], c.expected[k], `case ${i} ${k}`);
+  }));
+  golden.edges.timing.forEach((c, i) => inTimeZone(c.tz, () => {
+    const t = E.sleepTiming(c.nights);
+    if (c.expected === null) return assert.equal(t, null, `timing ${i}`);
+    for (const k of ["bedtime", "wake", "bedtimeSD", "wakeSD"]) near(t[k], c.expected[k], `timing ${i} ${k}`);
+    assert.equal(t.nights, c.expected.nights);
+    assert.equal(t.sentence, c.expected.sentence, `timing ${i}`);
+  }));
+});
+
+test("edge cases: progress with pounds and kilograms mixed matches Swift", () => {
+  golden.edges.progress.forEach((c, i) => inTimeZone(c.tz, () => {
+    assert.deepEqual(E.best(c.sets, c.repsFirst), c.best, `case ${i} best`);
+    assert.deepEqual(E.personalBests(c.sets, c.repsFirst), c.personalBests, `case ${i} personal bests`);
+    const w = E.weeklyVolume(c.sets, c.repsFirst, 1);
+    assert.deepEqual(Object.keys(w).sort(), Object.keys(c.weeklyVolume).sort(), `case ${i} weeks`);
+    for (const k in w) near(w[k], c.weeklyVolume[k], `case ${i} ${k}`);
+  }));
 });
