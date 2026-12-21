@@ -66,7 +66,7 @@ TZ=UTC node --test web-tests/browser/*.test.js     # ST-09 and ST-10 only; needs
 - **Note:** if you can't run Playwright with Chromium, write the test anyway, say so in NOTE.md, and Claude will run it in CI. Don't edit `.github/workflows/`; Claude adds the new file to CI on review.
 - **Done when:** the second command passes (or you've said why it couldn't run).
 
-### [ ] ST-10: Browser test that a backup restores exactly
+### [x] ST-10: Browser test that a backup restores exactly
 
 - **File:** `web-tests/browser/backup.test.js` (new).
 - **What:** load a month of made-up data, save a backup through the Settings screen's own button (catch the download), open a fresh browser context with no data, restore that file through the import screen, and check the stored data matches the original exactly. Then restore the same file a second time and check nothing is duplicated.
