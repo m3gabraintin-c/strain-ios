@@ -30,7 +30,7 @@ jobs:
           node-version: 24
       - run: npm install --no-save --no-package-lock playwright@1.66.0
       - run: npx playwright install --with-deps chromium
-      - run: node --test web-tests/browser/smoke.test.js
+      - run: node --test web-tests/browser/*.test.js
         env:
           TZ: UTC
 

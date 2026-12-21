@@ -17,7 +17,7 @@ The Xcode project uses file-system synchronized groups: a new `.swift` file unde
 
 ```bash
 TZ=UTC node --test web-tests/*.test.js            # web logic, Swift parity, file lists
-node --test web-tests/browser/smoke.test.js       # Chromium smoke test, needs Playwright
+TZ=UTC node --test web-tests/browser/*.test.js   # Chromium tests (smoke, sheets...), need Playwright
 cd Packages/StrainCore && swift test              # StrainCore (macOS)
 xcodebuild test -project Strain.xcodeproj -scheme Strain -destination 'platform=iOS Simulator,name=<any iPhone>'
 ```
