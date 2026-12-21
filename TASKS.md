@@ -47,7 +47,7 @@ TZ=UTC node --test web-tests/browser/*.test.js     # ST-09 and ST-10 only; needs
 - **What:** cover `clamp`, `mean`, `standardDeviation`, `fmt`, `loadRatio`, `loadResult`, `isBetter`, `direction`, `loadState`, `band`, `asleepHours` and `hasStages`. Include empty lists, a single value, missing values (which must stay "no data", not 0), and each boundary where `band`, `direction` and `loadState` change their answer. Work out the expected boundaries by reading the code and say in a comment where each comes from.
 - **Done when:** the first command passes, with at least three cases per function.
 
-### [ ] ST-07: Tests for the rest of the helpers in `docs/ui.js`
+### [x] ST-07: Tests for the rest of the helpers in `docs/ui.js`
 
 - **File:** `web-tests/ui-more.test.js` (new).
 - **What:** the helpers exported from `docs/ui.js` that `web-tests/ui-format.test.js` and `web-tests/ui-data.test.js` don't cover yet: `cap`, `describeRecord`, `firstWeekday`, `kj`, `energyUnitName`, `exById`, `sessionDay`, `todaySession`, `sleepTarget`, `isSick`, `healthDays`, `strengthInput`, `allDays`, `checkInFor`, `hasAny` and `workouts`. Use a small made-up data set loaded with `setData`, and include an empty data set.
