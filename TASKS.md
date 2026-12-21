@@ -59,7 +59,7 @@ TZ=UTC node --test web-tests/browser/*.test.js     # ST-09 and ST-10 only; needs
 - **What:** read `docs/sw.js` and `docs/app.js` as text. Check that every name in the service worker's `FILES` list exists in `docs/`, that every `docs/*.js` file and every file `docs/index.html` links to is in `FILES`, that every name in `app.js`'s `RELEASE_FILES` is in `FILES`, and that `CACHE` looks like `strain-v<number>`. Also follow each `import` in `docs/*.js` and fail on an import of a file that doesn't exist.
 - **Done when:** the first command passes on the current code, and removing a name from a copy of the `FILES` list makes it fail (describe how you checked).
 
-### [ ] ST-09: Browser test that every sheet opens cleanly
+### [x] ST-09: Browser test that every sheet opens cleanly
 
 - **File:** `web-tests/browser/sheets.test.js` (new).
 - **What:** using the same server and `open` helper pattern as `smoke.test.js`, open each sheet the app can show (find them with `grep -o 'openSheet("[^"]*"' docs/*.js`: Welcome to Strain, Check-in, Add food, Quick add, New food, Edit, Weight, Weight and height, Daily targets, Food settings, Log exercise, Exercise, Scan a barcode, Routines, New routine, Session, Past sessions, Exercises, Add exercises, New exercise, Edit exercise, Import from Apple Health, Add Strain to your phone, How this works, Recovery, Training load, Strength session and Workout), once with no data and once with a month of made-up data. A sheet that needs a camera or a file (Scan a barcode, import) only has to open and close. Fail on any script error, console error or failed request, and check that each sheet closes with its close button and with Escape.
