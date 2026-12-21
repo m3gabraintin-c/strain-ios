@@ -53,7 +53,7 @@ TZ=UTC node --test web-tests/browser/*.test.js     # ST-09 and ST-10 only; needs
 - **What:** the helpers exported from `docs/ui.js` that `web-tests/ui-format.test.js` and `web-tests/ui-data.test.js` don't cover yet: `cap`, `describeRecord`, `firstWeekday`, `kj`, `energyUnitName`, `exById`, `sessionDay`, `todaySession`, `sleepTarget`, `isSick`, `healthDays`, `strengthInput`, `allDays`, `checkInFor`, `hasAny` and `workouts`. Use a small made-up data set loaded with `setData`, and include an empty data set.
 - **Done when:** the first command passes, with at least one test per function.
 
-### [ ] ST-08: Check the offline file lists agree
+### [x] ST-08: Check the offline file lists agree
 
 - **File:** `web-tests/offline-files.test.js` (new).
 - **What:** read `docs/sw.js` and `docs/app.js` as text. Check that every name in the service worker's `FILES` list exists in `docs/`, that every `docs/*.js` file and every file `docs/index.html` links to is in `FILES`, that every name in `app.js`'s `RELEASE_FILES` is in `FILES`, and that `CACHE` looks like `strain-v<number>`. Also follow each `import` in `docs/*.js` and fail on an import of a file that doesn't exist.
