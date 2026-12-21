@@ -41,7 +41,7 @@ TZ=UTC node --test web-tests/browser/*.test.js     # ST-09 and ST-10 only; needs
 - **What:** cover `dayKey`, `keyToDate`, `shiftKey`, `daysBetween`, `lastDays`, `weekStart` and `fromNoon`. Include month and year ends, leap years (29 February 2028), shifting by zero and by negative days, round trips between `dayKey` and `keyToDate`, and `weekStart` for every day of one week.
 - **Done when:** the first command passes, with at least three cases per function.
 
-### [ ] ST-06: Tests for the maths helpers in `docs/engine.js`
+### [x] ST-06: Tests for the maths helpers in `docs/engine.js`
 
 - **File:** `web-tests/engine-helpers.test.js` (new).
 - **What:** cover `clamp`, `mean`, `standardDeviation`, `fmt`, `loadRatio`, `loadResult`, `isBetter`, `direction`, `loadState`, `band`, `asleepHours` and `hasStages`. Include empty lists, a single value, missing values (which must stay "no data", not 0), and each boundary where `band`, `direction` and `loadState` change their answer. Work out the expected boundaries by reading the code and say in a comment where each comes from.
