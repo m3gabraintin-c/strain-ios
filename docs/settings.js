@@ -112,7 +112,9 @@ function dataWarning() {
                             : "No backup saved yet."));
 }
 
-let healthProgress = null;
+let healthProgress = null, healthImport = null;      // how far an import has read, and the AbortController that cancels it
+/** True while a Health export is being read, so an update doesn't reload the page halfway through. */
+export const importingHealth = () => healthImport !== null;
 export function renderSettings() {
   const imp = health.imported, manualDays = Object.keys(health.manual).length;
   const target = sleepTarget();
@@ -130,7 +132,8 @@ export function renderSettings() {
       h("p", null, imp ? `Imported ${new Date(imp.importedAt).toLocaleDateString()}: ${plural(Object.keys(imp.days).length, "day")} and ${plural(imp.workouts.length, "workout")}.` : "Nothing imported yet."),
       imp?.notes?.length > 0 && h("ul", { class: "caption", "aria-label": "What the import skipped" }, imp.notes.map(n => h("li", null, n))),
       manualDays > 0 && caption(`${manualDays} day${manualDays === 1 ? "" : "s"} typed in the check-in.`),
-      healthProgress != null && [caption("Reading your Health export…"), h("progress", { class: "progress", max: 1, value: healthProgress, "aria-label": "Reading the Health export" })],
+      healthProgress != null && [caption("Reading your Health export…"), h("progress", { class: "progress", max: 1, value: healthProgress, "aria-label": "Reading the Health export" }),
+        h("button", { class: "btn", type: "button", onclick: () => healthImport?.abort() }, "Cancel import")],
       h("div", { class: "row" },
         h("button", { class: "btn primary", type: "button", disabled: healthProgress != null, onclick: () => openSheet("Import from Apple Health", importSheet) }, "Import from Apple Health"),
         h("button", { class: "btn", type: "button", onclick: () => openSheet("Check-in", () => checkinSheet(today())) }, "Check-in")),
@@ -251,10 +254,11 @@ $("health-file").onchange = async e => {
   if (!file) return;
   if ($("sheet").open) $("sheet").close();
   if (location.hash !== "#settings") location.hash = "#settings";
+  const run = healthImport = new AbortController();
   healthProgress = 0; refresh();
   let last = 0;
   try {
-    const result = await importHealthExport(file, { onProgress: f => {
+    const result = await importHealthExport(file, { signal: run.signal, onProgress: f => {
       if (f - last < 0.02 && f < 1) return;
       last = f; healthProgress = f;
       const p = document.querySelector("progress"); if (p) p.value = f;
@@ -265,8 +269,9 @@ $("health-file").onchange = async e => {
       (result.notes.length ? " Some data was skipped: see Apple Health in Settings." : ""), result.notes.length ? 6000 : 4000);
   } catch (err) {
     healthProgress = null; refresh();
-    toast(`Import failed: ${err.message}`, 6000);
-  }
+    if (run.signal.aborted) toast("Import cancelled. Nothing was changed.", 4000);
+    else toast(`Import failed: ${err.message}`, 6000);
+  } finally { healthImport = null; }
 };
 
 function exercisesSheet() {

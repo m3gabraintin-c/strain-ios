@@ -153,3 +153,62 @@ test("training calendar: shaded days with words, tap one for its sessions", asyn
   await page.click("button[aria-label='Next month']");
   assert.deepEqual(problems, []);
 });
+
+test("a big Health import shows progress, can be cancelled, and holds back an update", async t => {
+  const day = new Date(Date.now() - 864e5).toISOString().slice(0, 10);
+  const record = `<Record type="HKQuantityTypeIdentifierRestingHeartRate" sourceName="Watch" unit="count/min" startDate="${day} 08:00:00 +0000" endDate="${day} 08:00:00 +0000" value="54"/>\n`;
+  const file = { name: "export.xml", mimeType: "text/xml", buffer: Buffer.from(`<HealthData locale="en_AU">\n${record}</HealthData>\n`) };
+  // The file arrives in two halves, the second only when the test says so, like a big file that takes a while.
+  const { page, problems } = await open(t, { fn: seed, arg: { now: Date.now() } });
+  await page.evaluate(() => {
+    Blob.prototype.stream = function () {
+      const half = Math.floor(this.size / 2), piece = async (a, b) => new Uint8Array(await this.slice(a, b).arrayBuffer());
+      return new ReadableStream({
+        async start(c) { c.enqueue(await piece(0, half)); await new Promise(r => { window.sendRest = r; }); try { c.enqueue(await piece(half, this.size)); c.close(); } catch { /* cancelled */ } },
+      });
+    };
+  });
+  const imported = () => page.evaluate(() => JSON.parse(localStorage.getItem("strain.web.health") ?? "{}").imported ?? null);
+  await page.click(`.tabs a[data-tab="settings"]`);
+
+  await page.setInputFiles("#health-file", file);
+  await page.waitForFunction(() => { const v = document.querySelector("progress")?.value; return v > 0.4 && v < 0.6; });
+  await page.click("button:has-text('Cancel import')");
+  await page.waitForSelector("#toast:has-text('Import cancelled. Nothing was changed.')");
+  assert.equal(await page.locator("progress").count(), 0);
+  assert.equal(await page.locator("#view button:has-text('Import from Apple Health')").isEnabled(), true);
+  assert.equal(await imported(), null);
+
+  await page.setInputFiles("#health-file", file);
+  await page.waitForFunction(() => document.querySelector("progress")?.value > 0.4);
+  await page.evaluate(() => { document.activeElement?.blur(); window.samePage = true; });
+  await page.route("**/health.js", r => r.fulfill({ status: 200, headers: { etag: "a-new-release" } }));
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await page.waitForSelector("text=A new version of Strain is ready");
+  assert.equal(await page.evaluate(() => window.samePage), true, "the page didn't reload during the import");
+  await page.evaluate(() => window.sendRest());
+  await page.waitForSelector("#toast:has-text('Imported 1 day and 0 workouts.')");
+  assert.equal((await imported()).days[day].restingHR, 54);
+  assert.deepEqual(problems, []);
+});
+
+test("the page keeps drawing while a Health export is read", async t => {
+  const { page, problems } = await open(t);
+  const frames = await page.evaluate(async () => {
+    const { importHealthExport } = await import("./health.js");
+    // Pieces that are always ready, as from a fast disk, adding up to over half a second of work.
+    const encode = text => new TextEncoder().encode(text), piece = encode("<Record/>\n".repeat(1000));
+    let left = 120, drawn = 0, reading = true;
+    const file = { size: piece.length * left, stream: () => new ReadableStream({
+      start(c) { c.enqueue(encode("<HealthData>")); },
+      pull(c) { for (const t = performance.now(); performance.now() - t < 5;); if (left-- > 0) c.enqueue(piece); else c.close(); },
+    }) };
+    const frame = () => { if (reading) { drawn++; requestAnimationFrame(frame); } };
+    requestAnimationFrame(frame);
+    await importHealthExport(file, { name: "export.xml" });
+    reading = false;
+    return drawn;
+  });
+  assert.ok(frames >= 4, `only ${frames} frames`);
+  assert.deepEqual(problems, []);
+});
