@@ -72,7 +72,7 @@ TZ=UTC node --test web-tests/browser/*.test.js     # ST-09 and ST-10 only; needs
 - **What:** load a month of made-up data, save a backup through the Settings screen's own button (catch the download), open a fresh browser context with no data, restore that file through the import screen, and check the stored data matches the original exactly. Then restore the same file a second time and check nothing is duplicated.
 - **Done when:** the second command passes (or you've said why it couldn't run).
 
-### [ ] ST-11: A user guide for the web version
+### [x] ST-11: A user guide for the web version
 
 - **File:** `HELP.md` at the top of the repo (not in `docs/`).
 - **What:** a plain guide to every tab and sheet of the web version, written from what the code in `docs/*.js` actually does: what each number on Today means and how it's worked out (in words, from `docs/engine.js`), how to log sets and use routines, food logging and targets, importing from Apple Health and the CSV Shortcut, backups and restoring, installing it on a phone and using it offline. Australian English. Use the app's own labels exactly as they appear on screen.
