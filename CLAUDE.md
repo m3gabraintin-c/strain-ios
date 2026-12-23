@@ -35,12 +35,6 @@ Cloud sessions have Node and Playwright's Chromium but no Swift toolchain (downl
 - Tests use Swift Testing (`@Test`, `#expect`) with a UTC calendar, and `node:test` run with `TZ=UTC`.
 - User-visible changes get a line under `## Unreleased` in CHANGELOG.md, and README.md when a feature is added.
 
-## How work runs in this repo
-
-- Work comes from Tian's prompt tracker, one prompt at a time, in order. Don't start the next prompt in the same PR.
-- One PR per prompt. Squash-merge it yourself once every CI check is green; behaviour changes included.
-- Work that needs the Mac (Xcode signing, a real device, regenerating golden) or Tian's phone is left for Tian: finish what CI can verify and say clearly what's left.
-
 ## Shorter output: rtk and caveman
 
 Both are optional. Without them everything works as usual; don't install them just to do a task.
@@ -48,3 +42,9 @@ Both are optional. Without them everything works as usual; don't install them ju
 - **rtk** (`.claude/settings.json`) condenses shell output where the `rtk` command is installed. Treat its output as complete, but re-run as `rtk bypass <command>` when you need the exact text: a diff you're reviewing line by line, the full `git log`, or a failure whose details were cut.
 - **caveman** (`.claude/skills/caveman`) shortens Claude's replies once someone types `/caveman`, until "stop caveman". It covers chat replies only, never code, app text, docs, commits or pull requests.
 - Usage stats stay off for both. Don't run `rtk telemetry enable`, and don't install the caveman command-line tool or plugin.
+
+## How work runs in this repo
+
+- Work comes from Tian's prompt tracker, one prompt at a time, in order. Don't start the next prompt in the same PR.
+- One PR per prompt. Squash-merge it yourself once every CI check is green; behaviour changes included.
+- Work that needs the Mac (Xcode signing, a real device, regenerating golden) or Tian's phone is left for Tian: finish what CI can verify and say clearly what's left.
