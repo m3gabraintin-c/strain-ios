@@ -1,0 +1,20 @@
+{
+  "env": {
+    "CAVEMAN_TELEMETRY": "0",
+    "RTK_TELEMETRY_DISABLED": "1"
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "command -v rtk >/dev/null 2>&1 || exit 0; rtk hook claude",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}
