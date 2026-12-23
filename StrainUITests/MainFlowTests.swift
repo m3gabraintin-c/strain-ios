@@ -85,7 +85,7 @@ final class MainFlowTests: XCTestCase {
         let result = button(startingWith: "Banana, cavendish, peeled, raw")
         XCTAssertTrue(result.waitForExistence(timeout: 10))
         result.tap()
-        tap(app.buttons["Add to breakfast"])
+        tap(app.cells.buttons["Add to breakfast"])   // the back button has the same label
 
         XCTAssertTrue(app.navigationBars["Food"].waitForExistence(timeout: 5))
         let entry = button(startingWith: "Banana, cavendish, peeled, raw")
