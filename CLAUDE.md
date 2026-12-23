@@ -8,10 +8,11 @@ Personal iPhone app (SwiftUI, SwiftData, HealthKit, iOS 18) that suggests do mor
 - `Strain/`: the app, one folder per tab or area (`Today`, `Log`, `Food`, `Intents`, `Week`...). `Strain/Log/SetLogging.swift` holds the set rules shared by the Log screen and Siri.
 - `StrainWidget/`: Today widget, reads `TodayWidgetSnapshot` through the app group.
 - `StrainTests/`: app-target tests (SwiftData persistence, backup round-trip, intents).
+- `StrainUITests/`: XCUITest flows through the real screens (XCTest, not Swift Testing). They launch with `--ui-testing`, which `Strain/Shared/UITestMode.swift` turns into an in-memory log, default settings and sample data.
 - `docs/`: the web version. `engine.js` is a JavaScript port of StrainCore and must behave identically.
 - `web-tests/`: Node tests for `docs/`; `golden/` is a Swift tool that writes `golden.json` from the real StrainCore.
 
-The Xcode project uses file-system synchronized groups: a new `.swift` file under `Strain/`, `StrainWidget/` or `StrainTests/` is picked up without editing `project.pbxproj`.
+The Xcode project uses file-system synchronized groups: a new `.swift` file under `Strain/`, `StrainWidget/`, `StrainTests/` or `StrainUITests/` is picked up without editing `project.pbxproj`.
 
 ## Build and test (same commands as `.github/workflows/ci.yml`)
 

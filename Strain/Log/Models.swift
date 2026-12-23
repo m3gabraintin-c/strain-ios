@@ -125,6 +125,9 @@ enum Store {
     /// The one store on disk, shared by the app and its Siri and Shortcuts actions so both see the same log.
     static let shared: ModelContainer = {
         do {
+            #if DEBUG && targetEnvironment(simulator)
+            if UITestMode.isOn { return try container(inMemory: true) }
+            #endif
             return try container()
         } catch {
             // Never silently replace the store: that would lose the log.
