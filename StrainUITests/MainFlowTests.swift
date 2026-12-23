@@ -143,9 +143,13 @@ final class MainFlowTests: XCTestCase {
         let file = app.cells.matching(NSPredicate(format: "label BEGINSWITH 'Strain-Backup-'")).firstMatch
         if !file.waitForExistence(timeout: 10) { openOnMyIPhone() }
         XCTAssertTrue(file.waitForExistence(timeout: 10))
-        file.tap()
+        // Files can ignore a tap while it's still loading the folder, so tap the icon until the picker closes.
         let alert = app.alerts["Backup"]
-        XCTAssertTrue(alert.waitForExistence(timeout: 10))
+        for _ in 0..<4 where !alert.exists {
+            if file.exists, file.isHittable { file.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25)).tap() }
+            if alert.waitForExistence(timeout: 8) { break }
+        }
+        XCTAssertTrue(alert.exists)
         let result = alert.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Restore'")).firstMatch.label
         XCTAssertTrue(result.hasPrefix(message), result)
         alert.buttons["OK"].tap()
