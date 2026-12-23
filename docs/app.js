@@ -6,7 +6,7 @@ import { renderLog } from "./log.js";
 import { renderWorkouts, showProgress } from "./workouts.js";
 import { renderTrends } from "./trends.js";
 import { renderFood } from "./food.js";
-import { installed, isIOS, renderSettings } from "./settings.js";
+import { importingHealth, installed, isIOS, renderSettings } from "./settings.js";
 
 // ============================================================ routing
 
@@ -38,7 +38,7 @@ if ("serviceWorker" in navigator && location.protocol === "https:") navigator.se
 
 // ============================================================ updates for everyone
 // Every copy of Strain, in a browser tab or on a home screen, checks for a new release when it comes to the
-// front and every 30 minutes. If one is out it reloads at once, unless you're in the middle of a form.
+// front and every 30 minutes. If one is out it reloads at once, unless you're in the middle of a form or a Health import.
 // Your data is in this browser's storage, so a reload loses nothing.
 const RELEASE_FILES = ["index.html", "app.js", "ui.js", "today.js", "log.js", "workouts.js", "trends.js", "food.js", "settings.js", "engine.js", "health.js", "style.css"];
 let releaseStamp = null;
@@ -47,7 +47,7 @@ async function currentRelease() {
   if (heads.some(r => !r.ok)) return null;
   return heads.map(r => r.headers.get("etag") || r.headers.get("last-modified") || "").join("|");
 }
-const busy = () => $("sheet").open || ["INPUT", "SELECT", "TEXTAREA"].includes(document.activeElement?.tagName);
+const busy = () => importingHealth() || $("sheet").open || ["INPUT", "SELECT", "TEXTAREA"].includes(document.activeElement?.tagName);
 function updateBanner() {
   return h("section", { class: "banner", role: "status" }, h("h2", null, "A new version of Strain is ready"),
     h("p", null, "Your data stays as it is."),
