@@ -35,3 +35,9 @@ __pycache__/
 
 # Playwright for the browser smoke test
 node_modules/
+
+# Graphify: keep only the three files people and Claude read; the rest is local cache
+graphify-out/*
+!graphify-out/graph.json
+!graphify-out/graph.html
+!graphify-out/GRAPH_REPORT.md
