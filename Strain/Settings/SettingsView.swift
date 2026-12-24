@@ -15,6 +15,7 @@ struct SettingsView: View {
     @State private var exportName = ""
     @State private var confirmRestore = false
     @State private var importing = false
+    @State private var picked: URL?
     @State private var message: String?
     @State private var notificationsOff = false
 
@@ -119,7 +120,9 @@ struct SettingsView: View {
             } message: {
                 Text("Entries in the backup are added, and entries already here with the same ID are replaced by the backup's version. Nothing else is deleted, and restoring twice won't create duplicates.")
             }
-            .fileImporter(isPresented: $importing, allowedContentTypes: [.json]) { restore($0) }
+            .sheet(isPresented: $importing, onDismiss: restorePicked) {
+                BackupPicker { picked = $0; importing = false }.ignoresSafeArea()
+            }
             .alert("Notifications are off", isPresented: $notificationsOff) {
                 Button("OK") {}
             } message: {
@@ -173,11 +176,11 @@ struct SettingsView: View {
         exportName = (s.isSample ? "SAMPLE-" : "") + (sleep ? "Strain-Sleep-" : "Strain-Workouts-") + date
     }
 
-    private func restore(_ result: Result<URL, Error>) {
+    /// Runs once the file picker has closed, so the result alert isn't lost behind it. No file means it was cancelled.
+    private func restorePicked() {
+        guard let url = picked else { return }
+        picked = nil
         do {
-            let url = try result.get()
-            let scoped = url.startAccessingSecurityScopedResource()
-            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
             let backup = try Backup.decode(Data(contentsOf: url))
             let added = try backup.restore(into: context)
             sleepTarget = backup.sleepTargetHours
@@ -185,5 +188,29 @@ struct SettingsView: View {
         } catch {
             message = "Restore failed: \(error.localizedDescription)"
         }
+    }
+}
+
+/// The system file picker for a backup. SwiftUI's `fileImporter` showed the files but ignored taps on them
+/// (found by StrainUITests), so this uses UIKit's picker. It hands over a copy of the file, or nil when cancelled.
+private struct BackupPicker: UIViewControllerRepresentable {
+    let done: (URL?) -> Void
+
+    func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.json], asCopy: true)
+        picker.delegate = context.coordinator
+        return picker
+    }
+
+    func updateUIViewController(_ picker: UIDocumentPickerViewController, context: Context) {}
+
+    func makeCoordinator() -> Coordinator { Coordinator(done: done) }
+
+    final class Coordinator: NSObject, UIDocumentPickerDelegate {
+        let done: (URL?) -> Void
+        init(done: @escaping (URL?) -> Void) { self.done = done }
+
+        func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) { done(urls.first) }
+        func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) { done(nil) }
     }
 }
