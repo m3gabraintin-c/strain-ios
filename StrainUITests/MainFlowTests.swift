@@ -143,11 +143,23 @@ final class MainFlowTests: XCTestCase {
         let file = app.cells.matching(NSPredicate(format: "label BEGINSWITH 'Strain-Backup-'")).firstMatch
         if !file.waitForExistence(timeout: 10) { openOnMyIPhone() }
         XCTAssertTrue(file.waitForExistence(timeout: 10))
-        // Files can ignore a tap while it's still loading the folder, so tap the icon until the picker closes.
+        // The Files picker doesn't always react to a plain tap in the simulator, so try each way of opening a file.
         let alert = app.alerts["Backup"]
-        for _ in 0..<4 where !alert.exists {
-            if file.exists, file.isHittable { file.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25)).tap() }
-            if alert.waitForExistence(timeout: 8) { break }
+        let ways: [(String, (XCUIElement) -> Void)] = [
+            ("tap", { $0.tap() }),
+            ("tap the name", { $0.staticTexts.firstMatch.tap() }),
+            ("short press", { $0.press(forDuration: 0.2) }),
+            ("double tap", { $0.doubleTap() }),
+            ("tap in Recents", { [app] cell in
+                app!.buttons["Recents"].firstMatch.tap()
+                if cell.waitForExistence(timeout: 5) { cell.tap() }
+            }),
+        ]
+        for (name, open) in ways {
+            if file.exists { open(file) }
+            let opened = alert.waitForExistence(timeout: 8)
+            print("Files picker: \(name) \(opened ? "worked" : "did nothing")")
+            if opened { break }
         }
         XCTAssertTrue(alert.exists)
         let result = alert.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Restore'")).firstMatch.label
