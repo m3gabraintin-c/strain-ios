@@ -26,7 +26,7 @@ The web version is static files in [`docs/`](docs), served by GitHub Pages. It h
 
 ## Your data stays on your phone
 
-Strain has no network code, no analytics, no accounts and no server. Health data is read on the phone and never stored by Strain. Your exercise log is stored only in the app on your phone. Nothing leaves the phone unless you export a backup or CSV yourself through the Files app. The optional Sunday summary is a local notification made on the phone.
+Strain has no network code, no analytics, no accounts and no server. Health data is read on the phone and never stored by Strain. Your exercise log is stored only in the app on your phone. Nothing leaves the phone unless you export a backup or CSV yourself through the Files app. CI checks this on every change: `web-tests/no-network-swift.test.js` fails on network code, web addresses that aren't in this README, or outside packages in the app, and `web-tests/no-network.test.js` does the same for the web version and its security policy. The optional Sunday summary is a local notification made on the phone.
 
 Building it from this repo doesn't share anything with the author either: you sign it with your own free Apple account, and it runs only on your own phone.
 

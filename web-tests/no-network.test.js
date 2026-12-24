@@ -111,6 +111,8 @@ test("index.html has a Content-Security-Policy that blocks other hosts", () => {
       assert.ok(["'none'", "'self'", "blob:"].includes(s), `${name} allows ${s}, which could reach another host`);
     }
   }
+  // default-src doesn't cover these two, so leaving them out would allow any host.
+  for (const name of ["form-action", "base-uri"]) assert.ok(directives[name], `${name} must be listed`);
   // script-src has to be listed explicitly (default-src 'none' also covers it, but listing it is clearer).
   assert.ok(directives["script-src"], "script-src should be listed");
 });
