@@ -13,6 +13,7 @@ struct AddFoodSheet: View {
     @State private var search = ""
     @State private var filter = "all"
     @State private var path: [Route] = []
+    @State private var favourites = UserDefaults.standard.stringArray(forKey: FoodPrefs.favourites) ?? []
 
     enum Route: Hashable { case amount(FoodChoice), quickAdd, create(barcode: String?), scan }
 
@@ -44,7 +45,7 @@ struct AddFoodSheet: View {
             .scrollDismissesKeyboard(.immediately)
             .navigationDestination(for: Route.self) { route in
                 switch route {
-                case .amount(let c): AmountForm(choice: c, entry: nil, meal: meal, day: request.day) { dismiss() }
+                case .amount(let c): AmountForm(choice: c, entry: nil, last: entries.first { $0.foodKey == c.key && $0.per100 != nil && ($0.qty ?? 0) > 0 }, meal: meal, day: request.day) { dismiss() }
                 case .quickAdd: QuickAddForm(entry: nil, meal: meal, day: request.day) { dismiss() }
                 case .create(let code):
                     FoodEditorForm(food: nil, barcode: code) { saved in path = [.amount(FoodChoice(saved))] }
@@ -78,14 +79,12 @@ struct AddFoodSheet: View {
                     ForEach(myFoods) { row(FoodChoice($0)) }
                 }
             default:
-                actions
                 let logged = entries.filter { $0.per100 != nil }
-                let key = { (e: FoodEntry) in e.source ?? e.name }
-                let recent = logged.reduce(into: [FoodEntry]()) { out, e in if out.count < 5, !out.contains(where: { key($0) == key(e) }) { out.append(e) } }
-                let counts = Dictionary(grouping: logged, by: key).filter { $0.value.count > 1 }
-                    .sorted { $0.value.count > $1.value.count }.prefix(5).compactMap(\.value.first)
-                if !recent.isEmpty { Section("Recent") { ForEach(recent) { e in if let c = FoodChoice(e, myFoods: myFoods) { row(c) } } } }
-                if !counts.isEmpty { Section("Frequent") { ForEach(counts) { e in if let c = FoodChoice(e, myFoods: myFoods) { row(c) } } } }
+                let quick = FoodMath.quickFoods(logged: logged.map(\.foodKey), favourites: favourites)
+                section("Favourites", quick.favourites, logged)
+                section("Recent", quick.recent, logged)
+                actions
+                section("Frequent", quick.frequent, logged)
             }
         } else {
             let lower = words.lowercased().split(separator: " ")
@@ -100,13 +99,33 @@ struct AddFoodSheet: View {
         }
     }
 
+    @ViewBuilder private func section(_ title: LocalizedStringKey, _ keys: [String], _ logged: [FoodEntry]) -> some View {
+        let choices = keys.compactMap { FoodChoice(key: $0, logged: logged, myFoods: myFoods) }
+        if !choices.isEmpty { Section(title) { ForEach(choices) { row($0) } } }
+    }
+
     private func row(_ c: FoodChoice) -> some View {
-        NavigationLink(value: Route.amount(c)) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(c.name).font(.subheadline.weight(.semibold))
-                Text("\(FoodPrefs.text(c.per100.kcal)) per 100 \(c.unitLabel)").font(.caption).foregroundStyle(.secondary)
+        HStack(spacing: 4) {
+            star(c)
+            NavigationLink(value: Route.amount(c)) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(c.name).font(.subheadline.weight(.semibold))
+                    Text("\(FoodPrefs.text(c.per100.kcal)) per 100 \(c.unitLabel)").font(.caption).foregroundStyle(.secondary)
+                }
             }
         }
+    }
+
+    private func star(_ c: FoodChoice) -> some View {
+        let on = favourites.contains(c.key)
+        return Button {
+            if on { favourites.removeAll { $0 == c.key } } else { favourites.append(c.key) }
+            UserDefaults.standard.set(favourites, forKey: FoodPrefs.favourites)
+        } label: {
+            Image(systemName: on ? "star.fill" : "star").foregroundStyle(Theme.energy).frame(minWidth: 44, minHeight: 44)
+        }
+        .buttonStyle(.borderless)   // so the star and the rest of the row are separate taps
+        .accessibilityLabel(on ? "Remove \(c.name) from favourites" : "Add \(c.name) to favourites")
     }
 
     private func action(_ title: String, _ detail: String, _ symbol: String) -> some View {
@@ -144,6 +163,8 @@ struct EditEntrySheet: View {
 struct AmountForm: View {
     let choice: FoodChoice
     let entry: FoodEntry?
+    /// Where the amount starts: the entry being edited, or the last time this food was logged.
+    private let start: FoodEntry?
     let day: String
     let done: () -> Void
     @Environment(\.modelContext) private var context
@@ -152,18 +173,18 @@ struct AmountForm: View {
     @State private var portion: String      // "" for plain grams or millilitres
     @State private var qty: String
 
-    init(choice: FoodChoice, entry: FoodEntry?, meal: Meal, day: String, done: @escaping () -> Void) {
-        (self.choice, self.entry, self.day, self.done) = (choice, entry, day, done)
+    init(choice: FoodChoice, entry: FoodEntry?, last: FoodEntry? = nil, meal: Meal, day: String, done: @escaping () -> Void) {
+        (self.choice, self.entry, self.start, self.day, self.done) = (choice, entry, entry ?? last, day, done)
         _meal = State(initialValue: meal)
         let first = choice.portions.first { $0.label.range(of: #"\bmedium\b"#, options: .regularExpression) != nil } ?? choice.portions.first
-        let label = entry.map { $0.portion ?? "" } ?? first?.label ?? ""
+        let label = start.map { $0.portion ?? "" } ?? first?.label ?? ""
         _portion = State(initialValue: label)
-        _qty = State(initialValue: entry?.qty.map { $0.formatted(.number.precision(.fractionLength(0...2)).grouping(.never)) } ?? (label.isEmpty ? "100" : "1"))
+        _qty = State(initialValue: start?.qty.map { $0.formatted(.number.precision(.fractionLength(0...2)).grouping(.never)) } ?? (label.isEmpty ? "100" : "1"))
     }
 
     private var options: [FoodChoice.Portion] {
         var out = [FoodChoice.Portion(label: "", amount: 1)] + choice.portions
-        if let e = entry, let p = e.portion, let a = e.portionAmount, !out.contains(where: { $0.label == p }) { out.append(.init(label: p, amount: a)) }
+        if let e = start, let p = e.portion, let a = e.portionAmount, !out.contains(where: { $0.label == p }) { out.append(.init(label: p, amount: a)) }
         return out
     }
     private var perPortion: Double { options.first { $0.label == portion }?.amount ?? 1 }

@@ -154,6 +154,41 @@ test("training calendar: shaded days with words, tap one for its sessions", asyn
   assert.deepEqual(problems, []);
 });
 
+test("favourite and recent foods come first, with the last amount filled in", async t => {
+  const { page, problems } = await open(t, { fn: seed, arg: { now: Date.now() } });
+  await page.evaluate(() => {
+    const per100 = { kcal: 100, proteinG: 5, carbsG: 10, fatG: 2 }, day = "2026-01-05";
+    const entries = Array.from({ length: 12 }, (_, i) => ({ id: `E${i}`, day, meal: "lunch", name: `Food ${i}`, kcal: 150, per100, unit: "g",
+      qty: 1.5, portion: "1 bowl", portionAmount: 100, source: null, createdAt: i }));   // Food 11 is the newest
+    localStorage.setItem("strain.web.food", JSON.stringify({ profile: { startWeightKg: 75, heightCm: 178, setAt: 0 }, entries }));
+  });
+  await page.reload();
+  await page.click(`.tabs a[data-tab="food"]`);
+  await page.click("button[aria-label='Add to Lunch']");
+  const lists = () => page.evaluate(() => Object.fromEntries([...document.querySelectorAll("#add-results h3")]
+    .map(x => [x.textContent, [...x.nextElementSibling.querySelectorAll(".item b")].map(b => b.textContent)])));
+  const names = (...n) => n.map(i => `Food ${i}`);
+  assert.deepEqual(await lists(), { Recent: names(11, 10, 9, 8, 7, 6, 5, 4, 3, 2) });
+
+  await page.click("button[aria-label='Favourite Food 5']");
+  assert.deepEqual(await lists(), { Favourites: names(5), Recent: names(11, 10, 9, 8, 7, 6, 4, 3, 2, 1) });
+  assert.equal(await page.evaluate(() => document.activeElement.getAttribute("aria-label")), "Favourite Food 5", "the star keeps focus");
+  assert.equal(await page.getAttribute("button[aria-label='Favourite Food 5']", "aria-pressed"), "true");
+
+  await page.click("#add-results .item:has-text('Food 5')");
+  assert.equal(await page.inputValue("#sheet-body input[type=number]"), "1.5");
+  assert.equal(await page.locator("#sheet-body select option:checked").textContent(), "1 bowl (100 g)");
+  await page.click("#sheet-body button:has-text('Add to lunch')");
+  await page.waitForSelector("#toast:has-text('Added Food 5 to lunch.')");
+
+  await page.reload();   // the star is saved
+  await page.click("button[aria-label='Add to Lunch']");
+  assert.deepEqual((await lists()).Favourites, names(5));
+  await page.click("button[aria-label='Favourite Food 5']");
+  assert.deepEqual(await lists(), { Recent: names(5, 11, 10, 9, 8, 7, 6, 4, 3, 2) });
+  assert.deepEqual(problems, []);
+});
+
 test("a big Health import shows progress, can be cancelled, and holds back an update", async t => {
   const day = new Date(Date.now() - 864e5).toISOString().slice(0, 10);
   const record = `<Record type="HKQuantityTypeIdentifierRestingHeartRate" sourceName="Watch" unit="count/min" startDate="${day} 08:00:00 +0000" endDate="${day} 08:00:00 +0000" value="54"/>\n`;

@@ -119,6 +119,14 @@ test("food maths match Swift (FoodMathTests.swift)", () => {
   assert.equal(E.loggingStreak(days, "2026-03-03"), 0);
 });
 
+test("quick foods rank favourites, recent and frequent like Swift (FoodMathTests.swift)", () => {
+  const logged = [..."abcdefghijkl", "l", "l", "k", "a"];
+  assert.deepEqual(E.quickFoods(logged, []), { favourites: [], recent: [..."abcdefghij"], frequent: ["l", "k"] });
+  assert.deepEqual(E.quickFoods(logged, ["z", "l", "b", "y", "z"]), { favourites: ["b", "l", "z", "y"], recent: [..."acdefghijk"], frequent: [] });
+  assert.deepEqual(E.quickFoods(["a", "b", "c", "d", "d", "c", "b"], [], 1, 2), { favourites: [], recent: ["a"], frequent: ["b", "c"] });
+  assert.deepEqual(E.quickFoods([], []), { favourites: [], recent: [], frequent: [] });
+});
+
 // golden.edges: targeted cases (missing HRV, short history, sick, zero sleep, load spikes, kJ and lb entries, Melbourne
 // daylight saving). Each case names the time zone Swift used; Node picks up a change to process.env.TZ straight away.
 function inTimeZone(tz, run) {

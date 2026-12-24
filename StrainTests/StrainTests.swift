@@ -191,6 +191,7 @@ struct LogStoreTests {
         let src = UserDefaults(suiteName: "strain-test-\(UUID())")!, dst = UserDefaults(suiteName: "strain-test-\(UUID())")!
         src.set(70.0, forKey: FoodPrefs.startWeightKg); src.set(175.0, forKey: FoodPrefs.heightCm); src.set(1900.0, forKey: FoodPrefs.targetKcal)
         src.set("kJ", forKey: FoodPrefs.energyUnit)
+        src.set(["afcd:F000000", "Test soup"], forKey: FoodPrefs.favourites)
         src.set(800_000_000.0, forKey: FoodPrefs.setAt)
         let source = try Store.container(inMemory: true), ctx = source.mainContext
         let entry = FoodEntry(day: "2026-03-01", meal: .lunch, name: "Test banana", kcal: 122)
@@ -221,8 +222,23 @@ struct LogStoreTests {
         """
         let fromWeb = try JSONDecoder().decode(FoodBackup.self, from: Data(web.utf8))
         #expect(try fromWeb.restore(into: target.mainContext, defaults: dst) == 2)
+        #expect(dst.stringArray(forKey: FoodPrefs.favourites) == ["afcd:F000000", "Test soup"])   // no favourites in the file: yours stay
         #expect(dst.bool(forKey: FoodPrefs.exerciseInBudget) && dst.double(forKey: FoodPrefs.targetKcal) == 2200)
         #expect(try target.mainContext.fetchCount(FetchDescriptor<WeighIn>()) == 2)
+    }
+
+    @Test func aFoodKeyFindsTheFoodOrItsLastEntry() throws {
+        let saved = SavedFood(name: "Test oats", unit: "g", per100: Per100(kcal: 380))
+        let gone = FoodEntry(day: "2026-03-01", meal: .lunch, name: "Test soup", kcal: 100)
+        (gone.per100, gone.unit, gone.qty, gone.portionAmount) = (Per100(kcal: 50), "g", 200, 1)
+        let container = try Store.container(inMemory: true)
+        container.mainContext.insert(saved); container.mainContext.insert(gone)
+        let find = { FoodChoice(key: $0, logged: [gone], myFoods: [saved]) }
+        #expect(find(FoodChoice(saved).key)?.name == "Test oats")     // starred, never logged
+        #expect(gone.foodKey == "Test soup" && find("Test soup")?.per100.kcal == 50)
+        #expect(find("food:\(UUID().uuidString)") == nil)
+        let db = try #require(FoodDatabase.shared.foods.first)
+        #expect(find(db.key) == db)
     }
 
     @Test func checkInsFeedTheEngineAndTypedSleepOnlyFillsGaps() throws {
