@@ -483,6 +483,7 @@ function mergeFood(bf) {
       per100: portioned ? p : null, unit: portioned ? e.unit : null, qty: portioned ? e.qty : null, portionAmount: portioned ? e.portionAmount : null,
       portion: portioned && str(e.portion) ? e.portion : null, source: str(e.source) ? e.source : null, createdAt: finite(e.createdAt) ? e.createdAt : nowRef() });
   }
+  food.favourites = [...new Set([...arr(food.favourites), ...arr(bf.favourites).filter(str)])];
   for (const x of arr(bf.exercise)) if (str(x?.id) && isDay(x.day) && str(x.name) && ok(x.kcal))
     upsert(food.exercise, { id: up(x.id), day: x.day, name: x.name, kcal: x.kcal, minutes: ok(x.minutes) ? x.minutes : null, createdAt: finite(x.createdAt) ? x.createdAt : nowRef() });
   for (const w of arr(bf.weighIns)) {

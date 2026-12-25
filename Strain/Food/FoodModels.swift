@@ -99,6 +99,9 @@ final class FoodEntry {
         self.createdAt = createdAt
     }
 
+    /// The same key as the `FoodChoice` it was logged from.
+    var foodKey: String { source ?? name }
+
     var meal: Meal {
         get { Meal(rawValue: mealRaw) ?? .snacks }
         set { mealRaw = newValue.rawValue }
@@ -161,6 +164,8 @@ enum FoodPrefs {
     static let targetFatG = "foodTargetFatG"
     static let energyUnit = "foodEnergyUnit"
     static let exerciseInBudget = "foodExerciseInBudget"
+    /// Starred foods' keys (`FoodChoice.key`), oldest star first.
+    static let favourites = "foodFavourites"
 
     /// Used, and labelled as such, until you type your own targets.
     static let placeholder = (kcal: 2000.0, proteinG: 120.0, carbsG: 220.0, fatG: 65.0)
@@ -192,6 +197,8 @@ struct FoodChoice: Hashable, Identifiable {
     var portions: [Portion]
     var source: String?
     var id: String { (source ?? "") + "|" + name }
+    /// Names a food across entries, My Foods and the database: its source, or its name when it has none.
+    var key: String { source ?? name }
     var unitLabel: String { unit == "ml" ? "mL" : "g" }
 
     init(name: String, unit: String, per100: Per100, portions: [Portion], source: String?) {
@@ -211,6 +218,14 @@ struct FoodChoice: Hashable, Identifiable {
         if let s = e.source, s.hasPrefix("afcd:"), let d = FoodDatabase.shared.food(key: String(s.dropFirst(5))) { self = d; return }
         let own = e.portion.flatMap { label in e.portionAmount.map { [Portion(label: label, amount: $0)] } } ?? []
         self.init(name: e.name, unit: e.unit ?? "g", per100: p, portions: own, source: e.source)
+    }
+
+    /// The food behind a key. nil if it's gone and was never logged. `logged` is newest first.
+    init?(key: String, logged: [FoodEntry], myFoods: [SavedFood]) {
+        if let e = logged.first(where: { $0.foodKey == key }) { self.init(e, myFoods: myFoods); return }
+        if let f = myFoods.first(where: { "food:\($0.id.uuidString)" == key }) { self.init(f); return }
+        guard key.hasPrefix("afcd:"), let d = FoodDatabase.shared.food(key: String(key.dropFirst(5))) else { return nil }
+        self = d
     }
 }
 

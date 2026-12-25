@@ -181,7 +181,7 @@ A month calendar of energy eaten per day (‹ and › change month), with **Days
 
 Pick the meal at the top, then search. **All** searches your own foods and the food database; **My Foods** and **Database** search just one. The database is 1,588 foods from the Australian Food Composition Database, with values per 100 g (or per 100 mL for drinks). It loads once and is then kept for offline use.
 
-Before you type, the sheet shows three actions (**Quick add**, **Create a food**, **Scan a barcode**) and your **Recent** and **Frequent** foods. Tap a food to choose how much: a portion (such as a slice, or the serving size you saved) or plain grams or millilitres. The sheet shows the energy, protein, carbs and fat for that amount before you add it.
+Before you type, the sheet shows your **Favourites**, your 10 most recent other foods (**Recent**), three actions (**Quick add**, **Create a food**, **Scan a barcode**) and other foods you log often (**Frequent**). Tap the star beside any food to add it to your favourites or take it off. Tap a food to choose how much; if you've logged it before, your last amount is already filled in. An amount is a portion (such as a slice, or the serving size you saved) or plain grams or millilitres. The sheet shows the energy, protein, carbs and fat for that amount before you add it.
 
 ### Edit
 
@@ -218,7 +218,7 @@ The same form for exercise you've already logged, with **Save** and **Delete**.
 - **Preferences**: **Energy unit** (kcal or kJ; 1 kcal = 4.184 kJ) and **Add exercise to budget**. When it's on, exercise you burn adds to what you can eat that day.
 - **My Foods**: your saved foods. Tap one to edit or delete it; meals you logged with it stay. **+ New food** opens **New food**.
 
-Food entries, My Foods, exercise, weigh-ins and these settings are all part of the backup.
+Food entries, My Foods, favourites, exercise, weigh-ins and these settings are all part of the backup.
 
 ### Weight and height
 

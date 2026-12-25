@@ -43,6 +43,24 @@ import Testing
     #expect(abs(perWeek! - -0.55) < 1e-9)   // 90 is outside the 28 days but still seeds the trend: 89 → 87.9 over 14 days
 }
 
+@Test func quickFoodsRanksFavouritesRecentAndFrequent() {
+    // Newest first: a to l once each, then older repeats of l (3 in all), k (2) and a (2).
+    let logged = "abcdefghijkl".map(String.init) + ["l", "l", "k", "a"]
+    let none = FoodMath.quickFoods(logged: logged, favourites: [])
+    #expect(none.favourites.isEmpty)
+    #expect(none.recent == "abcdefghij".map(String.init))   // 10, each once
+    #expect(none.frequent == ["l", "k"])                    // a repeats too, but is already in recent
+    // Stars: last logged first, never logged (z, y) after in the order starred, a double star once.
+    let starred = FoodMath.quickFoods(logged: logged, favourites: ["z", "l", "b", "y", "z"])
+    #expect(starred.favourites == ["b", "l", "z", "y"])
+    #expect(starred.recent == "acdefghijk".map(String.init))
+    #expect(starred.frequent.isEmpty)
+    // Equal counts keep the newest first, and both limits hold.
+    let ties = FoodMath.quickFoods(logged: ["a", "b", "c", "d", "d", "c", "b"], favourites: [], recentLimit: 1, frequentLimit: 2)
+    #expect(ties == FoodMath.QuickFoods(favourites: [], recent: ["a"], frequent: ["b", "c"]))
+    #expect(FoodMath.quickFoods(logged: [], favourites: []) == FoodMath.QuickFoods(favourites: [], recent: [], frequent: []))
+}
+
 @Test func streakCountsBackFromTodayOrYesterday() {
     let days: Set = ["2026-02-27", "2026-02-28", "2026-03-01"]
     #expect(FoodMath.loggingStreak(days, today: "2026-03-01") == 3)

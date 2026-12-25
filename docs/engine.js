@@ -387,6 +387,17 @@ export function loggingStreak(loggedDays, today) {
   while (loggedDays.has(k)) { n++; k = shiftKey(k, -1); }
   return n;
 }
+/** The add sheet's shortcut lists, as food keys; no food is in more than one. logged: every logged food's key, newest first.
+ *  favourites: starred keys, oldest star first. Favourites come last logged first, then the ones never logged; recent is the newest
+ *  others; frequent is the rest logged more than once, most often first (ties: newest first). */
+export function quickFoods(logged, favourites, recentLimit = 10, frequentLimit = 5) {
+  const counts = new Map(), starred = new Set(favourites);
+  for (const k of logged) counts.set(k, (counts.get(k) ?? 0) + 1);
+  const order = [...counts.keys()], others = order.filter(k => !starred.has(k));
+  return { favourites: [...order.filter(k => starred.has(k)), ...[...starred].filter(k => !counts.has(k))],
+           recent: others.slice(0, recentLimit),
+           frequent: others.slice(recentLimit).filter(k => counts.get(k) > 1).sort((a, b) => counts.get(b) - counts.get(a)).slice(0, frequentLimit) };
+}
 
 // ============================================================ Routines (RoutinePlan.swift)
 // Today's run through a routine: its own order and skipped exercises, so changes mid-session never touch

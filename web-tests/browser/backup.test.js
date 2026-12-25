@@ -88,6 +88,7 @@ function seedMonth({ now }) {
   const health = { imported: { days, importedAt: now - DAY, workouts: workouts.reverse(), sleepNights, nightVitals }, manual };
   const food = { profile: { startWeightKg: 75, heightCm: 178, setAt: ref(now - 30 * DAY) }, targets: { kcal: 2300, proteinG: 140, carbsG: 260 },
                  energyUnit: "kJ", exerciseInBudget: true, entries, exercise, weighIns,
+                 favourites: ["food:00000000-0000-4000-8000-999999999999"],
                  foods: [{ id: "00000000-0000-4000-8000-999999999999", name: "Toast", unit: "g", per100: { kcal: 262.5, proteinG: 9, carbsG: 47, fatG: 2.5 },
                            servingAmount: 40, servingName: "slice", barcode: "9300000000001", createdAt: ref(now - 20 * DAY) }] };
   localStorage.setItem("strain.web.data", JSON.stringify(data));
