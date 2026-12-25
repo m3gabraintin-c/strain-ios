@@ -27,6 +27,13 @@
 			remoteGlobalIDString = 5A00000000000000000000B4;
 			remoteInfo = StrainWidgetExtension;
 		};
+		5A00000000000000000000D7 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 5A0000000000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 5A0000000000000000000040;
+			remoteInfo = Strain;
+		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -53,6 +60,7 @@
 		5A00000000000000000000B0 /* StrainWidgetExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = StrainWidgetExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		5A00000000000000000000B1 /* StrainWidget.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = StrainWidget.entitlements; sourceTree = "<group>"; };
 		5A00000000000000000000B2 /* StrainWidget-Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "StrainWidget-Info.plist"; sourceTree = "<group>"; };
+		5A00000000000000000000D0 /* StrainUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = StrainUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -69,6 +77,11 @@
 		5A00000000000000000000B3 /* StrainWidget */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			path = StrainWidget;
+			sourceTree = "<group>";
+		};
+		5A00000000000000000000D1 /* StrainUITests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = StrainUITests;
 			sourceTree = "<group>";
 		};
 /* End PBXFileSystemSynchronizedRootGroup section */
@@ -97,6 +110,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		5A00000000000000000000D4 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -108,6 +128,7 @@
 				5A0000000000000000000020 /* Strain */,
 				5A0000000000000000000021 /* StrainTests */,
 				5A00000000000000000000B3 /* StrainWidget */,
+				5A00000000000000000000D1 /* StrainUITests */,
 				5A0000000000000000000031 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -118,6 +139,7 @@
 				5A0000000000000000000010 /* Strain.app */,
 				5A0000000000000000000011 /* StrainTests.xctest */,
 				5A00000000000000000000B0 /* StrainWidgetExtension.appex */,
+				5A00000000000000000000D0 /* StrainUITests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -214,6 +236,27 @@
 			productReference = 5A00000000000000000000B0 /* StrainWidgetExtension.appex */;
 			productType = "com.apple.product-type.app-extension";
 		};
+		5A00000000000000000000D2 /* StrainUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 5A00000000000000000000D8 /* Build configuration list for PBXNativeTarget "StrainUITests" */;
+			buildPhases = (
+				5A00000000000000000000D3 /* Sources */,
+				5A00000000000000000000D4 /* Frameworks */,
+				5A00000000000000000000D5 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				5A00000000000000000000D6 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				5A00000000000000000000D1 /* StrainUITests */,
+			);
+			name = StrainUITests;
+			productName = StrainUITests;
+			productReference = 5A00000000000000000000D0 /* StrainUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -233,6 +276,10 @@
 					};
 					5A00000000000000000000B4 = {
 						CreatedOnToolsVersion = 27.2;
+					};
+					5A00000000000000000000D2 = {
+						CreatedOnToolsVersion = 27.2;
+						TestTargetID = 5A0000000000000000000040;
 					};
 				};
 			};
@@ -256,6 +303,7 @@
 				5A0000000000000000000040 /* Strain */,
 				5A0000000000000000000041 /* StrainTests */,
 				5A00000000000000000000B4 /* StrainWidgetExtension */,
+				5A00000000000000000000D2 /* StrainUITests */,
 			);
 		};
 /* End PBXProject section */
@@ -276,6 +324,13 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		5A00000000000000000000B7 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		5A00000000000000000000D5 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -306,6 +361,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		5A00000000000000000000D3 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -318,6 +380,11 @@
 			isa = PBXTargetDependency;
 			target = 5A00000000000000000000B4 /* StrainWidgetExtension */;
 			targetProxy = 5A00000000000000000000BC /* PBXContainerItemProxy */;
+		};
+		5A00000000000000000000D6 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 5A0000000000000000000040 /* Strain */;
+			targetProxy = 5A00000000000000000000D7 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -518,6 +585,36 @@
 			};
 			name = Release;
 		};
+		5A00000000000000000000D9 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 5A0000000000000000000012 /* Base.xcconfig */;
+			buildSettings = {
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(STRAIN_BUNDLE_ID).uitests";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_TARGET_NAME = Strain;
+			};
+			name = Debug;
+		};
+		5A00000000000000000000DA /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 5A0000000000000000000012 /* Base.xcconfig */;
+			buildSettings = {
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(STRAIN_BUNDLE_ID).uitests";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_TARGET_NAME = Strain;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -553,6 +650,15 @@
 			buildConfigurations = (
 				5A00000000000000000000BE /* Debug */,
 				5A00000000000000000000BF /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		5A00000000000000000000D8 /* Build configuration list for PBXNativeTarget "StrainUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				5A00000000000000000000D9 /* Debug */,
+				5A00000000000000000000DA /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

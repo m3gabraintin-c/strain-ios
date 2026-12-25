@@ -48,7 +48,7 @@ jobs:
 
   app:
     runs-on: macos-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
       - run: xcodebuild -version
@@ -70,9 +70,17 @@ jobs:
           echo "Using simulator: $sim"
           echo "udid=$udid" >> "$GITHUB_OUTPUT"
       # Simulator builds sign locally, so no Team ID or Local.xcconfig is needed.
-      - name: Build app and run StrainTests
+      - name: Build app, run StrainTests and StrainUITests
         run: |
           xcodebuild test \
             -project Strain.xcodeproj \
             -scheme Strain \
             -destination "id=${{ steps.sim.outputs.udid }}"
+      # Same simulator, so leftovers from the first run (such as the saved backup file) are still there.
+      - name: Run the UI tests again
+        run: |
+          xcodebuild test-without-building \
+            -project Strain.xcodeproj \
+            -scheme Strain \
+            -destination "id=${{ steps.sim.outputs.udid }}" \
+            -only-testing:StrainUITests

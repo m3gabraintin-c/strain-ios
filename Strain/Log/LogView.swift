@@ -372,7 +372,6 @@ struct SessionDetails: View {
     @Environment(\.modelContext) private var context
     @Environment(UndoCenter.self) private var undo
     @Bindable var session: TrainingSession
-    @State private var editing: ExerciseSet?
     @AppStorage(Prefs.weightUnit) private var unitRaw = WeightUnit.current.rawValue
 
     var body: some View {
@@ -394,14 +393,25 @@ struct SessionDetails: View {
                 .font(.footnote).foregroundStyle(.secondary)
         }
         ForEach(session.sets.sorted { $0.createdAt < $1.createdAt }) { set in
-            Button { editing = set } label: { SetRow(set: set) }
-                .tint(.primary)
+            EditableSetRow(set: set)
                 .swipeActions {
                     Button("Delete", systemImage: "trash", role: .destructive) { set.deleteWithUndo(context, undo) }
                 }
                 .accessibilityAction(named: "Delete") { set.deleteWithUndo(context, undo) }
         }
-        .sheet(item: $editing) { SetEditor(set: $0) }
+    }
+}
+
+/// Each row owns its edit sheet. One sheet on the ForEach is attached to every row at once,
+/// and with two or more sets the copies close each other.
+private struct EditableSetRow: View {
+    let set: ExerciseSet
+    @State private var editing = false
+
+    var body: some View {
+        Button { editing = true } label: { SetRow(set: set) }
+            .tint(.primary)
+            .sheet(isPresented: $editing) { SetEditor(set: set) }
     }
 }
 

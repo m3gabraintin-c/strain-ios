@@ -18,7 +18,7 @@ What changed in each release is in [CHANGELOG.md](CHANGELOG.md).
 
 ## Try it in a browser
 
-**https://m3gabraintin-c.github.io/strain-ios/** opens the full app in a browser, with nothing to install: Today, Log, Workouts, Trends and Settings, including sleep stages, the sleep quality score and the Food tab, using the same recommendation maths (`docs/engine.js`, checked against the Swift code by `web-tests`). Browsers can't read Apple Health, so the web version imports the file the Health app exports (**Health > your picture > Export All Health Data**) or a small CSV of daily numbers, and has the same daily check-in. An iPhone Shortcut recipe for making that CSV is included in the app as numbered steps, marked untested, and **Check my CSV** on the import screen checks a pasted or picked CSV before importing it, listing any problems in plain words (wrong columns, date format, numbers out of range or in the wrong unit, missing days). After importing a Health export, Settings lists in plain words anything it skipped (repeated records, unreadable dates, a file cut off partway, no sleep in the export). It can be added to the home screen (Safari: **Share > Add to Home Screen**; Chrome: **Install app**), works offline, and its data stays on that device. Every copy updates itself within minutes of a new release, on any device. Overnight breathing, blood oxygen and wrist temperature, and heart rate zones need an export from this version or later; import again if you imported before. Browser data can disappear (cleared website data, private tabs, Safari after weeks away), so Settings explains the risk and offers backups. To move to the iPhone app, export on the web page, then use **Settings > Restore from backup** in the app. Exercises with the same name and type are merged, not duplicated.
+**https://m3gabraintin-c.github.io/strain-ios/** opens the full app in a browser, with nothing to install: Today, Log, Workouts, Trends and Settings, including sleep stages, the sleep quality score and the Food tab, using the same recommendation maths (`docs/engine.js`, checked against the Swift code by `web-tests`). Browsers can't read Apple Health, so the web version imports the file the Health app exports (**Health > your picture > Export All Health Data**) or a small CSV of daily numbers, and has the same daily check-in. An iPhone Shortcut recipe for making that CSV is included in the app as numbered steps, marked untested, and **Check my CSV** on the import screen checks a pasted or picked CSV before importing it, listing any problems in plain words (wrong columns, date format, numbers out of range or in the wrong unit, missing days). A big export is read a piece at a time, with a progress bar and a **Cancel import** button. After importing a Health export, Settings lists in plain words anything it skipped (repeated records, unreadable dates, a file cut off partway, no sleep in the export). It can be added to the home screen (Safari: **Share > Add to Home Screen**; Chrome: **Install app**), works offline, and its data stays on that device. Every copy updates itself within minutes of a new release, on any device. Overnight breathing, blood oxygen and wrist temperature, and heart rate zones need an export from this version or later; import again if you imported before. Browser data can disappear (cleared website data, private tabs, Safari after weeks away), so Settings explains the risk and offers backups. To move to the iPhone app, export on the web page, then use **Settings > Restore from backup** in the app. Exercises with the same name and type are merged, not duplicated.
 
 [HELP.md](HELP.md) is a user guide to every tab and sheet of the web version, written from what its code does.
 
@@ -26,7 +26,7 @@ The web version is static files in [`docs/`](docs), served by GitHub Pages. It h
 
 ## Your data stays on your phone
 
-Strain has no network code, no analytics, no accounts and no server. Health data is read on the phone and never stored by Strain. Your exercise log is stored only in the app on your phone. Nothing leaves the phone unless you export a backup or CSV yourself through the Files app. The optional Sunday summary is a local notification made on the phone.
+Strain has no network code, no analytics, no accounts and no server. Health data is read on the phone and never stored by Strain. Your exercise log is stored only in the app on your phone. Nothing leaves the phone unless you export a backup or CSV yourself through the Files app. CI checks this on every change: `web-tests/no-network-swift.test.js` fails on network code, web addresses that aren't in this README, or outside packages in the app, and `web-tests/no-network.test.js` does the same for the web version and its security policy. The optional Sunday summary is a local notification made on the phone.
 
 Building it from this repo doesn't share anything with the author either: you sign it with your own free Apple account, and it runs only on your own phone.
 
@@ -73,6 +73,8 @@ xcodebuild -scheme Strain -destination 'platform=iOS Simulator,name=iPhone 17' t
 ```
 
 (Use any simulator name from `xcrun simctl list devices available`.)
+
+This includes the UI tests, which tap through the app in the simulator. They use sample data and a temporary log, so sets you logged in the simulator stay, but they reset the simulator's Strain settings. To run only those, add `-only-testing:StrainUITests`; to leave them out, `-skip-testing:StrainUITests`.
 
 ## 4. Set up signing with your free Apple Account
 
@@ -140,10 +142,11 @@ Rules that protect your log:
 | `Strain/Week` | The optional Sunday summary notification and the This week screen. The counting is `WeeklySummary.swift` in StrainCore. |
 | `Strain/Today`, `Workouts`, `Progress`, `Trends`, `Settings` | The screens. The Workouts tab shows Apple Health workouts and logged sessions, with Progress as its second view. |
 | `StrainTests` | App tests: persistence, opening a store from before check-ins, backup round-trip with check-ins, no duplicates on restore, units. |
+| `StrainUITests` | UI tests that drive the app in the simulator: welcome, check-in, logging sets, undoing a delete, backup and restore, adding a food. |
 | `Config` | `Base.xcconfig` (shared), `Local.example.xcconfig` (template), `Strain.entitlements` (HealthKit), `Info.plist` (the `strain://` link the web version uses). |
 | `docs` | The web version served by GitHub Pages: `app.js` (screens), `engine.js` (StrainCore in JavaScript), `health.js` (Health export import), `sw.js` and `manifest.webmanifest` (home-screen install and offline). |
 | `scripts`, `.githooks` | `install-on-phone.sh` reinstalls the app over Wi-Fi; `build-foods.py` rebuilds `docs/foods.json` and `Strain/Food/Foods.json` from the FSANZ spreadsheets saved in `.tmp/fsanz` (`python3 -I scripts/build-foods.py`, standard library only); the `post-commit` hook runs it after app changes. |
-| `web-tests` | Node tests for the web version. `browser/` drives the page in Chromium: every tab, every sheet, and a backup saved and restored in a fresh browser. `golden/` is a Swift tool that runs StrainCore on generated synthetic cases so the JavaScript port can be compared with it. CI regenerates it on macOS and fails if `web-tests/golden.json` is out of date. |
+| `web-tests` | Node tests for the web version. `browser/` drives the page in Chromium: every tab, every sheet, and a backup saved and restored in a fresh browser. `bench-health.mjs` times the Health import on a made-up 1 GB export (`node web-tests/bench-health.mjs`, or add `--browser --slow=4` for Chromium at a quarter speed). `golden/` is a Swift tool that runs StrainCore on generated synthetic cases so the JavaScript port can be compared with it. CI regenerates it on macOS and fails if `web-tests/golden.json` is out of date. |
 
 Built only with SwiftUI, SwiftData, Swift Charts, HealthKit and App Intents. No third-party packages.
 
