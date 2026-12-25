@@ -132,7 +132,9 @@ final class MainFlowTests: XCTestCase {
         save.tap()
         let replace = app.buttons["Replace"].firstMatch
         if replace.waitForExistence(timeout: 3) { replace.tap() }
-        XCTAssertTrue(save.waitForNonExistence(timeout: 10))
+        // Save turns into a spinner while the file is written, so wait for the picker itself to close.
+        let picker = app.navigationBars["FullDocumentManagerViewControllerNavigationBar"]
+        XCTAssertTrue(picker.waitForNonExistence(timeout: 60), "The file picker didn't close")
     }
 
     private func restoreBackup(expecting message: String) {
