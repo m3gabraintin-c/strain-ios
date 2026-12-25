@@ -123,9 +123,11 @@ const km = (value, unit) => (KM_PER[unit] != null && isFinite(value) ? value * K
  * Returns { days: { "YYYY-MM-DD": { hrvMs, restingHR, heartRate, activeEnergyKcal, sleepHours } }, workouts, importedAt, notes }.
  * `notes` lists, in plain words, what was skipped or missing (empty when nothing was).
  * Never throws on odd records: a broken record is skipped and counted, and a file cut short keeps what came before the cut.
- * `onProgress(fraction)` is called as the file is read.
+ * `onProgress(fraction)` is called as the file is read. Aborting `signal` stops the import, which then throws the signal's reason.
+ * The file is read a piece at a time and the page gets a turn between pieces, so a file of any size keeps the page usable.
  */
-export async function importHealthExport(file, { name = file.name ?? "", now = new Date(), onProgress = () => {} } = {}) {
+export async function importHealthExport(file, { name = file.name ?? "", now = new Date(), onProgress = () => {}, signal } = {}) {
+  signal?.throwIfAborted();
   const today = dayKey(now);
   const first = shiftKey(today, -(HISTORY_DAYS - 1));
   const roughStart = shiftKey(first, -2);            // cheap text filter before parsing dates; time zones settle it later
@@ -232,17 +234,29 @@ export async function importHealthExport(file, { name = file.name ?? "", now = n
     for (let m; (m = pattern.exec(part));) handle(m[1], m[2].trimEnd());
   };
   let sawRoot = false, sawEnd = false;
-  for (;;) {
-    let chunk;
-    try { chunk = await reader.read(); }
-    catch {                                          // a zip cut short: keep what came before the cut
-      if (!sawRoot) throw new Error("This zip is cut short or damaged, so it can't be read. Export again from the Health app.");
-      break;
+  const stop = () => { reader.cancel().catch(() => {}); };   // also ends a read that's still waiting for the file
+  signal?.addEventListener("abort", stop, { once: true });
+  if (signal?.aborted) stop();                       // cancelled while the zip was being opened
+  const turns = pageTurns();
+  try {
+    for (let since = performance.now();;) {
+      let chunk;
+      try { chunk = await reader.read(); }
+      catch {                                        // a zip cut short: keep what came before the cut
+        signal?.throwIfAborted();
+        if (!sawRoot) throw new Error("This zip is cut short or damaged, so it can't be read. Export again from the Health app.");
+        break;
+      }
+      signal?.throwIfAborted();
+      if (chunk.done) break;
+      buffer += chunk.value;
+      if (!sawRoot && /<HealthData[\s>]/.test(buffer)) sawRoot = true;
+      if (buffer.length > 1 << 20) { if (buffer.includes("</HealthData>")) sawEnd = true; scan(false); }
+      if (performance.now() - since > 30) { await turns.next(); signal?.throwIfAborted(); since = performance.now(); }
     }
-    if (chunk.done) break;
-    buffer += chunk.value;
-    if (!sawRoot && /<HealthData[\s>]/.test(buffer)) sawRoot = true;
-    if (buffer.length > 1 << 20) { if (buffer.includes("</HealthData>")) sawEnd = true; scan(false); }
+  } finally {
+    turns.close();
+    signal?.removeEventListener("abort", stop);
   }
   if (buffer.includes("</HealthData>")) sawEnd = true;
   scan(true);
@@ -270,6 +284,17 @@ export async function importHealthExport(file, { name = file.name ?? "", now = n
   workoutHeartRates(kept, hrTimes, hrValues);
   const notes = importNotes(skip, { sawEnd, days, sleepNights, workouts: kept });
   return { days, sleepNights, nightVitals: nightVitals(sleepNights, vitals), workouts: kept, importedAt: now.getTime(), notes };
+}
+
+/**
+ * `await next()` lets the page draw and handle taps before carrying on. Reading a stream alone never does: each piece
+ * follows the last without a break. A message is used because browsers slow timers to one a second in a background tab.
+ */
+function pageTurns() {
+  const { port1, port2 } = new MessageChannel();
+  let go = () => {};
+  port1.onmessage = () => go();
+  return { next: () => new Promise(r => { go = r; port2.postMessage(0); }), close: () => { port1.close(); port2.close(); } };
 }
 
 const count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
