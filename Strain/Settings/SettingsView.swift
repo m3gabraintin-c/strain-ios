@@ -161,7 +161,9 @@ struct SettingsView: View {
             if json {
                 exportDoc = ExportFile(data: try Backup.make(from: context, sleepTargetHours: sleepTarget).encoded())
                 exportType = .json
-                exportName = "Strain-Backup-\(date)"
+                // With the time, a second backup on the same day is a new file instead of replacing the first.
+                let time = Calendar.autoupdatingCurrent.dateComponents([.hour, .minute], from: .now)
+                exportName = "Strain-Backup-\(date)-" + String(format: "%02d%02d", time.hour ?? 0, time.minute ?? 0)
             } else {
                 exportDoc = ExportFile(data: Data(try Backup.csv(from: context).utf8))
                 exportType = .commaSeparatedText
