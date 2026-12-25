@@ -9,6 +9,9 @@ struct StrainApp: App {
     let container: ModelContainer
 
     init() {
+        #if DEBUG && targetEnvironment(simulator)
+        if UITestMode.isOn { UITestMode.resetSettings() }
+        #endif
         container = Store.shared
         Store.seedPresetsIfNeeded(container.mainContext)
         UNUserNotificationCenter.current().delegate = WeeklySummaryNotifier.shared

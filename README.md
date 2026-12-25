@@ -74,6 +74,8 @@ xcodebuild -scheme Strain -destination 'platform=iOS Simulator,name=iPhone 17' t
 
 (Use any simulator name from `xcrun simctl list devices available`.)
 
+This includes the UI tests, which tap through the app in the simulator. They use sample data and a temporary log, so sets you logged in the simulator stay, but they reset the simulator's Strain settings. To run only those, add `-only-testing:StrainUITests`; to leave them out, `-skip-testing:StrainUITests`.
+
 ## 4. Set up signing with your free Apple Account
 
 1. Xcode > **Settings… > Accounts**. Click **+**, choose **Apple Account**, and sign in. A "(Personal Team)" appears under your name.
@@ -140,6 +142,7 @@ Rules that protect your log:
 | `Strain/Week` | The optional Sunday summary notification and the This week screen. The counting is `WeeklySummary.swift` in StrainCore. |
 | `Strain/Today`, `Workouts`, `Progress`, `Trends`, `Settings` | The screens. The Workouts tab shows Apple Health workouts and logged sessions, with Progress as its second view. |
 | `StrainTests` | App tests: persistence, opening a store from before check-ins, backup round-trip with check-ins, no duplicates on restore, units. |
+| `StrainUITests` | UI tests that drive the app in the simulator: welcome, check-in, logging sets, undoing a delete, backup and restore, adding a food. |
 | `Config` | `Base.xcconfig` (shared), `Local.example.xcconfig` (template), `Strain.entitlements` (HealthKit), `Info.plist` (the `strain://` link the web version uses). |
 | `docs` | The web version served by GitHub Pages: `app.js` (screens), `engine.js` (StrainCore in JavaScript), `health.js` (Health export import), `sw.js` and `manifest.webmanifest` (home-screen install and offline). |
 | `scripts`, `.githooks` | `install-on-phone.sh` reinstalls the app over Wi-Fi; `build-foods.py` rebuilds `docs/foods.json` and `Strain/Food/Foods.json` from the FSANZ spreadsheets saved in `.tmp/fsanz` (`python3 -I scripts/build-foods.py`, standard library only); the `post-commit` hook runs it after app changes. |

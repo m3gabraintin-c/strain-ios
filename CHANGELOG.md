@@ -16,6 +16,8 @@ What changed in each release of Strain, for both the iPhone app and the web vers
 
 - Web: importing a big Apple Health export no longer freezes the page. The progress bar moves as the file is read, **Cancel import** stops it without changing anything, and an app update waits until the import is done. A made-up 1 GB export takes about 20 seconds with a desktop processor slowed to a quarter speed.
 - Web: importing an Apple Health export now copes with odd files. A file cut off partway keeps everything before the cut, records repeated in the export or recorded by two watches (energy, sleep, workouts) are counted once, records with a missing or unreadable date or number are skipped instead of stopping the import, times with unusual offsets or no offset read correctly, and exports whose file has another name in some languages (e.g. exportar.xml) are found. Settings > Apple Health lists in plain words what was skipped, and says when the export has no sleep at all.
+- iPhone: **Restore from backup** uses a different file picker. The old one could show the backup file but ignore taps on it (seen in the simulator).
+- iPhone: tapping a set to edit it works when the session has more than one set. The edit screen used to close straight away or not open.
 - The Log screen now says why a set wasn't added (for example a weight over 1,000 kg) instead of saving it.
 - Bedtime and wake time on the iPhone are read by the clock, so a night that ends on a daylight saving change no longer shifts by an hour.
 

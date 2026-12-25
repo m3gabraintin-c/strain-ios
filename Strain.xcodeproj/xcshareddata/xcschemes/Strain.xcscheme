@@ -48,6 +48,16 @@
                ReferencedContainer = "container:Packages/StrainCore">
             </BuildableReference>
          </TestableReference>
+         <TestableReference
+            skipped = "NO">
+            <BuildableReference
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "5A00000000000000000000D2"
+               BuildableName = "StrainUITests.xctest"
+               BlueprintName = "StrainUITests"
+               ReferencedContainer = "container:Strain.xcodeproj">
+            </BuildableReference>
+         </TestableReference>
       </Testables>
    </TestAction>
    <LaunchAction
