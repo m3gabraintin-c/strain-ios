@@ -124,15 +124,15 @@ final class MainFlowTests: XCTestCase {
 
     // MARK: - Backup files
 
-    /// Saves in "On My iPhone", replacing the file an earlier run left there.
+    /// Saves in "On My iPhone", next to any file an earlier run left there.
     private func saveInFilePicker() {
         let save = app.buttons["Save"].firstMatch
         XCTAssertTrue(save.waitForExistence(timeout: 20))
         if !save.isEnabled { openOnMyIPhone() }
         save.tap()
-        let replace = app.buttons["Replace"].firstMatch
-        if replace.waitForExistence(timeout: 3) { replace.tap() }
-        XCTAssertTrue(save.waitForNonExistence(timeout: 10))
+        // Save turns into a spinner while the file is written, so wait for the picker itself to close.
+        let picker = app.navigationBars["FullDocumentManagerViewControllerNavigationBar"]
+        XCTAssertTrue(picker.waitForNonExistence(timeout: 30), "The file picker didn't close")
     }
 
     private func restoreBackup(expecting message: String) {
@@ -140,10 +140,14 @@ final class MainFlowTests: XCTestCase {
         let choose = app.buttons["Choose backup file"].firstMatch
         XCTAssertTrue(choose.waitForExistence(timeout: 5))
         choose.tap()
-        let file = app.cells.matching(NSPredicate(format: "label BEGINSWITH 'Strain-Backup-'")).firstMatch
-        if !file.waitForExistence(timeout: 10) { openOnMyIPhone() }
+        let files = app.cells.matching(NSPredicate(format: "label BEGINSWITH 'Strain-Backup-'"))
+        let file = files.firstMatch
+        XCTAssertTrue(app.buttons["Browse"].firstMatch.waitForExistence(timeout: 15))
+        openOnMyIPhone()   // Recents can lag behind and show only an earlier run's file
         XCTAssertTrue(file.waitForExistence(timeout: 10))
-        file.tap()
+        // Names end in the date and time, so the last one in order is the backup this run saved.
+        let names = files.allElementsBoundByIndex.map(\.identifier)
+        app.cells[names.max() ?? ""].tap()
         let alert = app.alerts["Backup"]
         XCTAssertTrue(alert.waitForExistence(timeout: 15))
         let result = alert.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Restore'")).firstMatch.label
