@@ -121,7 +121,12 @@ struct SettingsView: View {
                 Text("Entries in the backup are added, and entries already here with the same ID are replaced by the backup's version. Nothing else is deleted, and restoring twice won't create duplicates.")
             }
             .sheet(isPresented: $importing, onDismiss: restorePicked) {
-                BackupPicker { picked = $0; importing = false }.ignoresSafeArea()
+                BackupPicker { url in
+                    picked = url
+                    // The picker closes itself, and the sheet's onDismiss can run before the file arrives here.
+                    if importing { importing = false } else { restorePicked() }
+                }
+                .ignoresSafeArea()
             }
             .alert("Notifications are off", isPresented: $notificationsOff) {
                 Button("OK") {}
@@ -176,7 +181,8 @@ struct SettingsView: View {
         exportName = (s.isSample ? "SAMPLE-" : "") + (sleep ? "Strain-Sleep-" : "Strain-Workouts-") + date
     }
 
-    /// Runs once the file picker has closed, so the result alert isn't lost behind it. No file means it was cancelled.
+    /// Runs once the file picker has closed, so the result alert isn't lost behind it.
+    /// No file means it was cancelled, or the file hasn't arrived yet.
     private func restorePicked() {
         guard let url = picked else { return }
         picked = nil
