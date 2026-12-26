@@ -31,10 +31,11 @@ function load() {
   health = read(K.health, { imported: null, manual: {} });
   health.manual ??= {};
   prefs = read(K.prefs, { sickDay: "" });
-  // Calorie tracker (Food tab): profile { startWeightKg, heightCm, setAt }, targets { kcal, proteinG, carbsG, fatG }, foods, entries, exercise, weighIns.
+  // Calorie tracker (Food tab): profile { startWeightKg, heightCm, setAt }, targets { kcal, proteinG, carbsG, fatG }, foods, entries, exercise, weighIns,
+  // favourites (starred foods' keys: an entry's source, or its name when it has none).
   food = read(K.food, {});
   food.profile ??= null; food.targets ??= {}; food.energyUnit ??= "kcal"; food.exerciseInBudget ??= false;
-  for (const k of ["foods", "entries", "exercise", "weighIns"]) food[k] ??= [];
+  for (const k of ["foods", "entries", "exercise", "weighIns", "favourites"]) food[k] ??= [];
   db.checkIns ??= [];
   db.routines ??= [];                            // [{ id, name, exerciseIDs, createdAt }] (Routine in Models.swift)                            // [{ day, sleepQuality, energy, soreness }], ratings 1–5 (CheckIn.swift)
   prefs.restSeconds ??= 90;

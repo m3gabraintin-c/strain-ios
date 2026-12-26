@@ -114,6 +114,7 @@ input[type=checkbox] { width: 24px; height: 24px; min-height: 24px; accent-color
 .list > *:last-child { border-bottom: 0; }
 .item { font: inherit; color: inherit; background: none; border: 0; text-align: left; width: 100%; padding: 10px 0; min-height: 48px;
         display: flex; align-items: center; gap: 12px; cursor: pointer; }
+.star { font: inherit; font-size: 1.2rem; line-height: 1; color: var(--energy); background: none; border: 0; min-width: 44px; min-height: 44px; flex: none; cursor: pointer; }
 .item .grow { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .item small { color: var(--muted); font-size: 0.765rem; }
 .bar { height: 6px; border-radius: 3px; background: color-mix(in srgb, var(--c) 70%, transparent); min-width: 6px; }

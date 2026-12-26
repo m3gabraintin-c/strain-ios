@@ -127,11 +127,13 @@ final class MainFlowTests: XCTestCase {
     /// Saves in "On My iPhone", next to any file an earlier run left there.
     private func saveInFilePicker() {
         let save = app.buttons["Save"].firstMatch
-        XCTAssertTrue(save.waitForExistence(timeout: 20))
+        XCTAssertTrue(save.waitForExistence(timeout: 60), "The file picker didn't open")   // slow the first time on a busy CI Mac
         if !save.isEnabled { openOnMyIPhone() }
         save.tap()
         // Save turns into a spinner while the file is written, so wait for the picker itself to close.
         let picker = app.navigationBars["FullDocumentManagerViewControllerNavigationBar"]
+        // A slow simulator can drop the tap while the picker is still loading. Only tap again if Save never became a spinner.
+        if !picker.waitForNonExistence(timeout: 10), save.exists, save.isHittable { save.tap() }
         XCTAssertTrue(picker.waitForNonExistence(timeout: 30), "The file picker didn't close")
     }
 
@@ -175,6 +177,8 @@ final class MainFlowTests: XCTestCase {
         let tab = app.tabBars.buttons[name]
         if tab.waitForExistence(timeout: 10) {
             tab.tap()
+            // A slow simulator can drop a tap while the app is still starting. Only tap again if the tab never changed.
+            if !app.navigationBars[name].waitForExistence(timeout: 10), !tab.isSelected { tab.tap() }
         } else {
             app.tabBars.buttons["More"].tap()
             let row = app.staticTexts[name].firstMatch

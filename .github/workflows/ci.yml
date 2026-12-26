@@ -69,6 +69,12 @@ jobs:
           fi
           echo "Using simulator: $sim"
           echo "udid=$udid" >> "$GITHUB_OUTPUT"
+      # A simulator is slow for minutes after its first boot, enough to time out the UI tests. Starting it before
+      # the build lets it settle meanwhile, and opening Files once warms up the save and open sheets.
+      - name: Start the simulator
+        run: |
+          xcrun simctl bootstatus "${{ steps.sim.outputs.udid }}" -b
+          xcrun simctl launch "${{ steps.sim.outputs.udid }}" com.apple.DocumentsApp || echo "Files didn't open; carrying on"
       # Simulator builds sign locally, so no Team ID or Local.xcconfig is needed.
       - name: Build app, run StrainTests and StrainUITests
         run: |

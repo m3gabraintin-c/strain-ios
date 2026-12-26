@@ -218,6 +218,25 @@ function candidateFromEntry(e) {
   if (d) return fromDB(d);
   return { name: e.name, unit: e.unit, per100: e.per100, source: e.source, portions: e.portion ? [[e.portion, e.portionAmount]] : [] };
 }
+/** Names a food across entries, My Foods and the database: its source, or its name when an entry has none. */
+const keyOf = x => x.source ?? x.name;
+/** Entries logged as an amount of a food (not quick adds), newest first. */
+const loggedFoods = () => food.entries.filter(e => e.per100).sort((a, b) => b.createdAt - a.createdAt);
+/** The food behind a key, or null if it's gone (or the database hasn't loaded) and was never logged. */
+function candidateFromKey(key, logged) {
+  const e = logged.find(x => keyOf(x) === key);
+  if (e) return candidateFromEntry(e);
+  const mine = food.foods.find(f => `food:${f.id}` === key), d = foodDB?.find(x => `afcd:${x.key}` === key);
+  return mine ? fromMyFood(mine) : d ? fromDB(d) : null;
+}
+function toggleFavourite(c) {
+  const key = keyOf(c), on = !food.favourites.includes(key);
+  food.favourites = on ? [...food.favourites, key] : food.favourites.filter(k => k !== key);
+  changed(false);
+  $("add-results").replaceChildren(h("div", { class: "stack" }, addResults()));
+  [...document.querySelectorAll("#add-results .star")].find(b => b.dataset.key === key)?.focus();   // the row may have moved
+  toast(on ? `Added ${c.name} to favourites.` : `Removed ${c.name} from favourites.`);
+}
 
 function addSheet() {
   const st = addState;
@@ -231,7 +250,10 @@ function addSheet() {
 }
 function addResults() {
   const st = addState, words = st.search.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  const rowFor = c => h("button", { class: "item", type: "button", onclick: () => openSheet(c.name, () => amountSheet({ cand: c, meal: st.meal, day: st.day })) },
+  const star = (c, on = food.favourites.includes(keyOf(c))) => h("button", { class: "star", type: "button", "data-key": keyOf(c),
+    "aria-pressed": String(on), "aria-label": `Favourite ${c.name}`, onclick: () => toggleFavourite(c) }, on ? "★" : "☆");
+  const rowFor = c => h("div", { class: "row", style: "flex-wrap:nowrap;gap:4px" }, star(c), openRow(c));
+  const openRow = c => h("button", { class: "item", type: "button", onclick: () => openSheet(c.name, () => amountSheet({ cand: c, meal: st.meal, day: st.day })) },
     h("span", { class: "grow" }, h("b", { style: "font-size:.9rem" }, c.name), h("small", null, `${energyText(c.per100.kcal)} per 100 ${c.unit === "ml" ? "mL" : "g"}`)),
     h("span", { class: "chev", "aria-hidden": "true" }, "›"));
   const listCard = cands => card(h("div", { class: "list" }, cands.map(rowFor)));
@@ -249,15 +271,12 @@ function addResults() {
   if (!words.length) {
     if (st.filter === "db") return [dbNote, caption(`Search ${(foodDB?.length ?? 1588).toLocaleString()} foods from the Australian Food Composition Database. Values are per 100 g, or per 100 mL for drinks.`), caption(FOOD_SOURCE)];
     if (st.filter === "mine") return [actions, mineSorted.length ? listCard(mineSorted.map(fromMyFood)) : caption("No saved foods yet. Create one from a nutrition label.")];
-    const logged = food.entries.filter(e => e.per100).sort((a, b) => b.createdAt - a.createdAt);
-    const keyOf = e => e.source ?? e.name, seen = new Set(), recent = [];
-    for (const e of logged) if (!seen.has(keyOf(e)) && recent.length < 5) { seen.add(keyOf(e)); recent.push(e); }
-    const counts = new Map();
-    for (const e of logged) counts.set(keyOf(e), { e, n: (counts.get(keyOf(e))?.n ?? 0) + 1 });
-    const frequent = [...counts.values()].filter(x => x.n > 1).sort((a, b) => b.n - a.n).slice(0, 5).map(x => x.e);
-    return [actions,
-      recent.length > 0 && [h("h3", null, "Recent"), listCard(recent.map(candidateFromEntry))],
-      frequent.length > 0 && [h("h3", null, "Frequent"), listCard(frequent.map(candidateFromEntry))]];
+    const logged = loggedFoods(), q = E.quickFoods(logged.map(keyOf), food.favourites);
+    const section = (title, keys) => {
+      const cands = keys.map(k => candidateFromKey(k, logged)).filter(Boolean);
+      return cands.length > 0 && [h("h3", null, title), listCard(cands)];
+    };
+    return [section("Favourites", q.favourites), section("Recent", q.recent), actions, section("Frequent", q.frequent)];
   }
   const match = lower => words.every(w => lower.includes(w));
   const mine = st.filter === "db" ? [] : mineSorted.filter(f => match(f.name.toLowerCase())).map(fromMyFood);
@@ -274,13 +293,14 @@ function addResults() {
 /** How much of a food: a portion (from the database or your serving) or plain grams / millilitres. */
 function amountSheet({ cand, entry, meal, day }) {
   const c = entry ? candidateFromEntry(entry) : cand, u = c.unit === "ml" ? "mL" : "g";
+  const last = entry ?? loggedFoods().find(e => keyOf(e) === keyOf(c) && e.qty > 0);   // a new entry starts from the last portion
   const options = [[u, 1], ...c.portions];
-  if (entry?.portion && !options.some(o => o[0] === entry.portion)) options.push([entry.portion, entry.portionAmount]);
+  if (last?.portion && !options.some(o => o[0] === last.portion)) options.push([last.portion, last.portionAmount]);
   const key = entry ? entry.id : `${c.source}|${c.name}`;
   if (amountSheet.state?.key !== key) {
     const medium = options.find(o => /\bmedium\b/.test(o[0])), first = medium ?? options[1];
-    const label = entry ? entry.portion : first?.[0] ?? null;   // null: plain grams or millilitres
-    amountSheet.state = { key, label, qty: entry ? entry.qty : label ? 1 : 100, meal: entry?.meal ?? meal };
+    const label = last ? last.portion : first?.[0] ?? null;   // null: plain grams or millilitres
+    amountSheet.state = { key, label, qty: last ? last.qty : label ? 1 : 100, meal: entry?.meal ?? meal };
   }
   const st = amountSheet.state;
   st.portion = Math.max(0, st.label ? options.findIndex(o => o[0] === st.label) : 0);   // by name: the list grows when the database loads

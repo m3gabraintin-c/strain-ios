@@ -25,6 +25,8 @@ struct FoodBackup: Codable, Equatable {
     var entries: [Entry]?
     var exercise: [Burn]?
     var weighIns: [Weigh]?
+    /// Starred foods' keys. Missing from backups made before favourites.
+    var favourites: [String]?
 
     static func make(from context: ModelContext, defaults d: UserDefaults = .standard) throws -> FoodBackup {
         let pos = { (k: String) -> Double? in let v = d.double(forKey: k); return v > 0 ? v : nil }
@@ -47,7 +49,8 @@ struct FoodBackup: Codable, Equatable {
             exercise: try context.fetch(FetchDescriptor<BurnEntry>(sortBy: [SortDescriptor(\.createdAt)])).map {
                 Burn(id: $0.id, day: $0.day, name: $0.name, kcal: $0.kcal, minutes: $0.minutes, createdAt: $0.createdAt)
             },
-            weighIns: try context.fetch(FetchDescriptor<WeighIn>(sortBy: [SortDescriptor(\.day)])).map { Weigh(day: $0.day, kg: $0.kg) })
+            weighIns: try context.fetch(FetchDescriptor<WeighIn>(sortBy: [SortDescriptor(\.day)])).map { Weigh(day: $0.day, kg: $0.kg) },
+            favourites: d.stringArray(forKey: FoodPrefs.favourites) ?? [])
     }
 
     /// Upserts by id (weigh-ins by day); settings from the file win. Returns how many items were added. Caller saves.
@@ -69,6 +72,9 @@ struct FoodBackup: Codable, Equatable {
         }
         if let u = energyUnit, ["kcal", "kJ"].contains(u) { d.set(u, forKey: FoodPrefs.energyUnit) }
         if let b = exerciseInBudget { d.set(b, forKey: FoodPrefs.exerciseInBudget) }
+        // Stars add to yours, like foods do: a restore never removes one.
+        let stars = d.stringArray(forKey: FoodPrefs.favourites) ?? []
+        d.set((favourites ?? []).reduce(into: stars) { if !$1.isEmpty, !$0.contains($1) { $0.append($1) } }, forKey: FoodPrefs.favourites)
 
         var foodsByID = Dictionary(try context.fetch(FetchDescriptor<SavedFood>()).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         for f in foods ?? [] where !f.name.isEmpty && ["g", "ml"].contains(f.unit) && validP(f.per100) {

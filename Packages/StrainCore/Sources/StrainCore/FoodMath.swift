@@ -76,6 +76,35 @@ public enum FoodMath {
         return count
     }
 
+    /// The add sheet's shortcut lists, as food keys. No food is in more than one list.
+    public struct QuickFoods: Equatable, Sendable {
+        public var favourites: [String]
+        public var recent: [String]
+        public var frequent: [String]
+    }
+
+    /// Ranks foods for the add sheet from every logged food's key, newest first, and the starred keys, oldest star first.
+    /// Favourites: last logged first, then the ones never logged. Recent: the newest `recentLimit` others.
+    /// Frequent: others logged more than once, most often first (ties: newest first).
+    public static func quickFoods(logged: [String], favourites: [String], recentLimit: Int = 10, frequentLimit: Int = 5) -> QuickFoods {
+        var counts: [String: Int] = [:], order: [String] = []
+        for key in logged {
+            if counts[key] == nil { order.append(key) }
+            counts[key, default: 0] += 1
+        }
+        var starred = Set<String>()
+        let stars = favourites.filter { starred.insert($0).inserted }
+        let others = order.filter { !starred.contains($0) }
+        let frequent = others.enumerated().dropFirst(recentLimit).filter { counts[$0.element]! > 1 }
+            .sorted { a, b in
+                let (x, y) = (counts[a.element]!, counts[b.element]!)
+                return x != y ? x > y : a.offset < b.offset
+            }
+        return QuickFoods(favourites: order.filter(starred.contains) + stars.filter { counts[$0] == nil },
+                          recent: Array(others.prefix(recentLimit)),
+                          frequent: frequent.prefix(frequentLimit).map(\.element))
+    }
+
     /// Days since 1970-01-01 for a "YYYY-MM-DD" key.
     public static func dayNumber(_ key: String) -> Int? {
         let p = key.split(separator: "-").compactMap { Int($0) }
