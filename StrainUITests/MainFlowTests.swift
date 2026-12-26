@@ -132,6 +132,8 @@ final class MainFlowTests: XCTestCase {
         save.tap()
         // Save turns into a spinner while the file is written, so wait for the picker itself to close.
         let picker = app.navigationBars["FullDocumentManagerViewControllerNavigationBar"]
+        // A slow simulator can drop the tap while the picker is still loading. Only tap again if Save never became a spinner.
+        if !picker.waitForNonExistence(timeout: 10), save.exists, save.isHittable { save.tap() }
         XCTAssertTrue(picker.waitForNonExistence(timeout: 30), "The file picker didn't close")
     }
 
