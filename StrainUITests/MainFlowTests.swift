@@ -91,6 +91,21 @@ final class MainFlowTests: XCTestCase {
         let entry = button(startingWith: "Banana, cavendish, peeled, raw")
         scrollTo(entry)
         XCTAssertTrue(entry.exists)
+
+        // Copy it to yesterday, then undo. Today is the only day with breakfast, so the sheet starts there.
+        let previous = app.buttons["Previous day"]
+        for _ in 0..<5 where !(previous.exists && previous.isHittable) { app.swipeDown() }
+        previous.tap()
+        XCTAssertTrue(entry.waitForNonExistence(timeout: 5))
+        tap(app.buttons["Copy to Breakfast"])
+        let fromDate = app.buttons["Copy from a date"]
+        XCTAssertTrue(fromDate.waitForExistence(timeout: 5))
+        fromDate.tap()
+        tap(app.buttons["Copy 1 food to breakfast"])
+        XCTAssertTrue(app.staticTexts["Copied 1 food to breakfast"].waitForExistence(timeout: 5))
+        XCTAssertTrue(entry.exists)
+        app.buttons["Undo"].tap()
+        XCTAssertTrue(entry.waitForNonExistence(timeout: 5))
     }
 
     // MARK: - Log

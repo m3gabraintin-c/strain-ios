@@ -399,6 +399,13 @@ export function quickFoods(logged, favourites, recentLimit = 10, frequentLimit =
            frequent: others.slice(recentLimit).filter(k => counts.get(k) > 1).sort((a, b) => counts.get(b) - counts.get(a)).slice(0, frequentLimit) };
 }
 
+/** The day "Copy from a date" starts on: the latest day before `day` that has the meal, else the latest later one up to
+    today, or null when no other day has it. loggedDays: the days with something logged for that meal. */
+export function copySource(loggedDays, day, today) {
+  const others = [...loggedDays].filter(d => d !== day && d <= today).sort();
+  return others.filter(d => d < day).at(-1) ?? others.at(-1) ?? null;
+}
+
 // ============================================================ Routines (RoutinePlan.swift)
 // Today's run through a routine: its own order and skipped exercises, so changes mid-session never touch
 // the saved routine. Kept in prefs for one day, not in the log or backups. Functions return new plans.

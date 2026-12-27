@@ -123,6 +123,7 @@ const SHEETS = [
   ["New food", [tab("food"), tap("button[aria-label='Add to Dinner']"), sheetIs("Add food"), tap("button:has-text('Create a food')")], false],
   ["Scan a barcode", [tab("food"), tap("button[aria-label='Add to Dinner']"), sheetIs("Add food"), tap("button:has-text('Scan a barcode')")], false],
   ["Edit", [tab("food"), tap("button[aria-label^='Toast,']")], false],
+  ["Copy from a date", [tab("food"), tap("button[aria-label='Copy from a date to Breakfast']")], false],
   ["Weight", [tab("food"), tap("button:has-text('Log weight'), button:has-text('Change weight')")], false],
   ["Log exercise", [tab("food"), tap("button:has-text('+ Log exercise')")], false],
   ["Exercise", [tab("food"), tap("button.item:has-text('Bike to work')")], false],

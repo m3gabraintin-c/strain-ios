@@ -189,6 +189,52 @@ test("favourite and recent foods come first, with the last amount filled in", as
   assert.deepEqual(problems, []);
 });
 
+test("a meal can be copied from yesterday or a date, and undone", async t => {
+  const { page, problems } = await open(t, { fn: seed, arg: { now: Date.now() } });
+  const day = n => new Date(Date.now() - n * 864e5).toISOString().slice(0, 10);
+  const original = { day: day(1), meal: "breakfast", name: "Toast", kcal: 200, proteinG: 8, carbsG: 30, fatG: 4, unit: "g",
+    per100: { kcal: 250, proteinG: 10, carbsG: 37.5, fatG: 5 }, qty: 2, portion: "1 slice", portionAmount: 40, source: "food:F1" };
+  const quick = { ...original, name: "Quick add", kcal: 90, proteinG: null, carbsG: null, fatG: null, unit: null, per100: null, qty: null, portion: null, portionAmount: null, source: null };
+  const start = [{ ...quick, id: "B", createdAt: 2 }, { ...original, id: "A", createdAt: 1 },   // stored out of order: A was logged first
+    { ...original, id: "C", day: day(5), meal: "dinner", name: "Rice", createdAt: 0 }, { ...original, id: "D", day: day(1), meal: "lunch", createdAt: 3 }];
+  await page.evaluate(entries => localStorage.setItem("strain.web.food", JSON.stringify({ profile: { startWeightKg: 75, heightCm: 178, setAt: 0 }, entries })), start);
+  await page.reload();
+  await page.click(`.tabs a[data-tab="food"]`);
+  const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem("strain.web.food")).entries);
+  const added = async () => (await saved()).filter(e => !["A", "B", "C", "D"].includes(e.id));
+
+  await page.click("button[aria-label='Copy from yesterday to Breakfast']");
+  await page.waitForSelector("#toast:has-text('Copied 2 foods to breakfast.')");
+  const copies = await added();
+  assert.deepEqual(copies.map(({ id, createdAt, ...e }) => e), [{ ...original, day: day(0) }, { ...quick, day: day(0) }], "same food and amounts, today, in the order eaten");
+  assert.ok(copies[0].createdAt < copies[1].createdAt && copies[0].id !== copies[1].id);
+  await page.click("#toast button:has-text('Undo')");
+  await page.waitForSelector("#toast:has-text('Copy undone.')");
+  assert.deepEqual(await saved(), start, "undo leaves the log as it was");
+
+  // Dinner wasn't logged yesterday; the date sheet starts on the last day it was.
+  assert.equal(await page.isDisabled("button[aria-label='Copy from yesterday to Dinner']"), true);
+  await page.click("button[aria-label='Copy from a date to Dinner']");
+  const date = "#sheet-body input[type=date]", copy = "#sheet-body .btn.primary";
+  assert.equal(await page.inputValue(date), day(5));
+  assert.equal(await page.textContent(copy), "Copy 1 food to dinner");
+  await page.fill(date, day(1));
+  await page.waitForSelector("#sheet-body >> text=No dinner logged on");
+  assert.equal(await page.isDisabled(copy), true);
+  await page.fill(date, day(0));
+  await page.waitForSelector("#sheet-body >> text=That's the day you're copying to.");
+  await page.fill(date, day(5));
+  await page.click(copy);
+  await page.waitForSelector("#toast:has-text('Copied 1 food to dinner.')");
+  assert.deepEqual((await added()).map(e => [e.name, e.day, e.meal]), [["Rice", day(0), "dinner"]]);
+  await page.click("#toast button:has-text('Undo')");
+  assert.deepEqual(await saved(), start);
+
+  await page.click("button[aria-label='Previous day']");   // on an earlier day, "yesterday" would be the wrong word
+  assert.equal(await page.textContent("button[aria-label='Copy from the day before to Lunch']"), "Copy from the day before");
+  assert.deepEqual(problems, []);
+});
+
 test("a big Health import shows progress, can be cancelled, and holds back an update", async t => {
   const day = new Date(Date.now() - 864e5).toISOString().slice(0, 10);
   const record = `<Record type="HKQuantityTypeIdentifierRestingHeartRate" sourceName="Watch" unit="count/min" startDate="${day} 08:00:00 +0000" endDate="${day} 08:00:00 +0000" value="54"/>\n`;
