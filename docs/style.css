@@ -82,6 +82,8 @@ button.card:active { transform: scale(.98); }
 .btn.wide { width: 100%; }
 .btn.quiet { background: transparent; color: var(--muted); }
 .btn.destructive { background: color-mix(in srgb, var(--low) 16%, transparent); color: var(--low); }
+.copy-row { flex-wrap: nowrap; gap: 4px; }
+.copy-row .btn { flex: 1 1 auto; padding: 8px 4px; font-size: 0.882rem; }
 .btn:disabled { opacity: .5; cursor: default; }
 .pill { font-size: 0.824rem; padding: 7px 13px; min-height: 44px; }
 .link { font: inherit; background: none; border: 0; color: var(--accent); cursor: pointer; min-height: 44px; padding: 0 4px; }

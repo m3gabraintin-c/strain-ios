@@ -163,7 +163,7 @@ Use ‹ and › to move between days (you can't go past today).
 - The ring shows energy **left** (or **over**) for the day: your energy target, minus what you've eaten, plus exercise if you've chosen to add exercise to your budget. Under it: "Nothing logged yet", "On track" or "Over by …", and what you've eaten of your budget.
 - Protein, Carbs and Fat tiles show grams eaten against your targets.
 - Until you set an energy target, Strain uses 2,000 kcal, 120 g protein, 220 g carbs and 65 g fat, and a **Set your daily targets** row opens the **Daily targets** sheet.
-- **Meals**: Breakfast, Lunch, Dinner and Snacks. Each has **+ Add** (opens **Add food**) and lists what you logged. Tap an entry to change it: food logged by amount opens the **Edit** sheet, and quick adds open **Quick add**.
+- **Meals**: Breakfast, Lunch, Dinner and Snacks. Each has **+ Add** (opens **Add food**) and lists what you logged. Tap an entry to change it: food logged by amount opens the **Edit** sheet, and quick adds open **Quick add**. **Copy from yesterday** (**Copy from the day before** on an earlier day) adds the same foods and amounts you logged for that meal the day before; it's greyed out if there were none. **Copy from a date** opens a sheet where you pick a day, see what that meal was and copy it, starting from the last day you logged that meal. Copies go after anything already there, and **Undo** takes them out again.
 - **Exercise**: workouts from your Apple Health import for that day are listed automatically. **+ Log exercise** opens **Log exercise**; tap one you logged to open **Exercise**. A line says whether exercise is added to your budget or kept separate.
 - **Weight**: that day's weigh-in, with **Log weight** or **Change weight** (opens **Weight**).
 

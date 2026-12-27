@@ -241,6 +241,34 @@ struct LogStoreTests {
         #expect(find(db.key) == db)
     }
 
+    @Test func aMealCopiesToAnotherDayAndBackOutAgain() throws {
+        let container = try Store.container(inMemory: true), ctx = container.mainContext
+        let soup = FoodEntry(day: "2026-03-01", meal: .lunch, name: "Test soup", kcal: 100, createdAt: Date(timeIntervalSince1970: 1_772_000_000))
+        soup.per100 = Per100(kcal: 50, proteinG: 2)
+        (soup.proteinG, soup.unit, soup.qty, soup.portion, soup.portionAmount, soup.source) = (4, "ml", 2, "1 cup", 100, "afcd:F000000")
+        let snack = FoodEntry(day: "2026-03-01", meal: .lunch, name: "Quick add", kcal: 90, createdAt: Date(timeIntervalSince1970: 1_772_000_060))
+        let already = FoodEntry(day: "2026-03-02", meal: .lunch, name: "Test bread", kcal: 80)
+        for e in [soup, snack, already] { ctx.insert(e) }
+        try ctx.save()
+        let lunch = { () throws -> [FoodEntry] in
+            try ctx.fetch(FetchDescriptor<FoodEntry>(predicate: #Predicate { $0.day == "2026-03-02" }, sortBy: [SortDescriptor(\.createdAt)]))
+        }
+
+        let ids = MealCopy.add([snack, soup], to: "2026-03-02", now: .now.addingTimeInterval(60), in: ctx)
+        #expect(ids.count == 2)
+        #expect(try lunch().map(\.name) == ["Test bread", "Test soup", "Quick add"])   // after what was there, in the order eaten
+        let copy = try #require(try lunch().first { $0.name == "Test soup" })
+        #expect(copy.id != soup.id && copy.meal == .lunch && copy.kcal == 100 && copy.proteinG == 4 && copy.per100 == soup.per100)
+        #expect(copy.portionText == soup.portionText && copy.source == soup.source)
+        #expect(copy.fatG == nil)   // not on the label stays "no data"
+        #expect(soup.day == "2026-03-01")
+
+        ctx.delete(copy); try ctx.save()   // undo copes with a copy that's already gone
+        MealCopy.remove(ids, from: ctx)
+        #expect(try lunch().map(\.name) == ["Test bread"])
+        #expect(try ctx.fetchCount(FetchDescriptor<FoodEntry>()) == 3)
+    }
+
     @Test func checkInsFeedTheEngineAndTypedSleepOnlyFillsGaps() throws {
         var cal = Calendar(identifier: .gregorian)
         cal.timeZone = TimeZone(identifier: "UTC")!

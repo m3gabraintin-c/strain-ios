@@ -3,6 +3,7 @@ import { $, caption, card, changed, chart, dayText, drawSheet, durationText, ene
   exerciseKcalOn, firstWeekday, food, fromUnit, h, header, healthWorkoutsOn, heightText, kgText, kj, nowRef, num, numberOrNull,
   openSheet, PLACEHOLDER, plural, popSheet, portionText, replaceSheet, ring, segmented, shortDate, sumOf, targetOf, tile, toast, today,
   toUnit, undoable, unit, uuid } from "./ui.js";
+import { copyButtons } from "./food-copy.js";
 import { refresh } from "./app.js";
 
 // ============================================================ Food (Strain/Food/*.swift): calorie tracker
@@ -109,7 +110,7 @@ function mealCard(day, meal, name, items) {
           h("span", { class: "grow" }, h("b", { style: "font-size:.9rem" }, e.name), portionText(e) && h("small", null, portionText(e))),
           h("span", { style: "font-variant-numeric:tabular-nums" }, energyText(e.kcal)))))
       : caption("Nothing logged yet"),
-    h("button", { class: "btn", type: "button", "aria-label": `Add to ${name}`, onclick: () => openAdd(meal, day) }, "+ Add"));
+    h("button", { class: "btn", type: "button", "aria-label": `Add to ${name}`, onclick: () => openAdd(meal, day) }, "+ Add"), copyButtons(day, meal));
 }
 const editEntry = e => (resetFoodForms(), loadFoodDB(), e.per100 ? openSheet("Edit", () => amountSheet({ entry: e })) : openSheet("Quick add", () => quickAddSheet({ entry: e })));
 

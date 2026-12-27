@@ -105,6 +105,13 @@ public enum FoodMath {
                           frequent: frequent.prefix(frequentLimit).map(\.element))
     }
 
+    /// The day "Copy from a date" starts on: the latest day before `day` that has the meal, else the latest later one up to today.
+    /// nil when no other day has it. `loggedDays` are the days with something logged for that meal.
+    public static func copySource(_ loggedDays: Set<String>, for day: String, today: String) -> String? {
+        let others = loggedDays.filter { $0 != day && $0 <= today }
+        return others.filter { $0 < day }.max() ?? others.max()
+    }
+
     /// Days since 1970-01-01 for a "YYYY-MM-DD" key.
     public static func dayNumber(_ key: String) -> Int? {
         let p = key.split(separator: "-").compactMap { Int($0) }

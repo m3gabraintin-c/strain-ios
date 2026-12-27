@@ -205,8 +205,8 @@ export function toast(text, ms = 2600, undo = null) {
   t.classList.add("show"); t.classList.toggle("has-undo", !!undo);
   clearTimeout(toast.timer); toast.timer = setTimeout(() => t.classList.remove("show"), ms);
 }
-/** Deletes at once and offers Undo for 8 seconds (UndoCenter in Undo.swift). */
-export function undoable(text, undo) { toast(text, 8000, () => { undo(); changed(); toast("Restored."); }); }
+/** Says what was just done and offers Undo for 8 seconds (UndoCenter in Undo.swift). */
+export function undoable(text, undo, undone = "Restored.") { toast(text, 8000, () => { undo(); changed(); toast(undone); }); }
 /** "Show as table" under a chart, for screen readers and exact numbers. rows: [[label, value]] */
 export function chartTable(rows, head = ["Day", "Value"]) {
   if (!rows.length) return null;

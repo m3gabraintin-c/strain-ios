@@ -181,12 +181,15 @@ struct LabeledField<Field: View>: View {
 struct FoodTodayView: View {
     @Binding var day: String
     @Environment(HealthModel.self) private var health
+    @Environment(\.modelContext) private var context
+    @Environment(UndoCenter.self) private var undo
     @Query private var allEntries: [FoodEntry]
     @Query private var burns: [BurnEntry]
     @Query private var weighIns: [WeighIn]
     @AppStorage(FoodPrefs.targetKcal) private var targetKcal = 0.0
     @AppStorage(FoodPrefs.exerciseInBudget) private var exerciseInBudget = false
     @State private var adding: AddRequest?
+    @State private var copying: AddRequest?
     @State private var editing: FoodEntry?
     @State private var showTargets = false
 
@@ -248,6 +251,7 @@ struct FoodTodayView: View {
         ExerciseCard(day: day, workouts: workouts, burns: myBurns, total: exercise)
         WeightCard(day: day, weighIn: weighIns.first { $0.day == day })
             .sheet(item: $adding) { AddFoodSheet(request: $0) }
+            .sheet(item: $copying) { MealCopySheet(request: $0, source: copySource($0)) }
             .sheet(item: $editing) { e in EditEntrySheet(entry: e) }
             .sheet(isPresented: $showTargets) { NavigationStack { TargetsForm() } }
     }
@@ -301,12 +305,34 @@ struct FoodTodayView: View {
                     .accessibilityHint("Edit")
                 }
             }
-            Button { adding = AddRequest(meal: meal, day: day) } label: {
-                Label("Add", systemImage: "plus").frame(maxWidth: .infinity)
+            HStack {
+                Button { adding = AddRequest(meal: meal, day: day) } label: {
+                    Label("Add", systemImage: "plus").frame(maxWidth: .infinity)
+                }
+                .accessibilityLabel("Add to \(meal.label)")
+                copyMenu(meal)
             }
             .buttonStyle(.bordered)
-            .accessibilityLabel("Add to \(meal.label)")
         }
+    }
+
+    private func copyMenu(_ meal: Meal) -> some View {
+        let before = allEntries.filter { $0.day == shifted(day, -1) && $0.meal == meal }
+        return Menu {
+            Button(day == today ? "Copy from yesterday" : "Copy from the day before", systemImage: "clock.arrow.circlepath") {
+                MealCopy.addWithUndo(before, to: day, meal: meal, in: context, undo: undo)
+            }
+            .disabled(before.isEmpty)
+            Button("Copy from a date", systemImage: "calendar") { copying = AddRequest(meal: meal, day: day) }
+        } label: {
+            Label("Copy", systemImage: "doc.on.doc").frame(maxWidth: .infinity)
+        }
+        .accessibilityLabel("Copy to \(meal.label)")
+    }
+
+    private func copySource(_ request: AddRequest) -> String {
+        let days = Set(allEntries.filter { $0.meal == request.meal }.map(\.day))
+        return FoodMath.copySource(days, for: request.day, today: today) ?? shifted(request.day, -1)
     }
 }
 

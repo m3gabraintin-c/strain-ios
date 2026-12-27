@@ -127,6 +127,14 @@ test("quick foods rank favourites, recent and frequent like Swift (FoodMathTests
   assert.deepEqual(E.quickFoods([], []), { favourites: [], recent: [], frequent: [] });
 });
 
+test("copying a meal starts from the latest other day, like Swift (FoodMathTests.swift)", () => {
+  assert.equal(E.copySource(new Set(["2026-02-27", "2026-03-01", "2026-03-04"]), "2026-03-03", "2026-03-05"), "2026-03-01");   // the latest day before, not a nearer later one
+  assert.equal(E.copySource(new Set(["2026-02-27", "2026-03-03"]), "2026-03-03", "2026-03-05"), "2026-02-27");   // never the day itself
+  assert.equal(E.copySource(new Set(["2026-03-02", "2026-03-04", "2026-03-06"]), "2026-03-01", "2026-03-05"), "2026-03-04");   // nothing before: the latest later day, but none after today
+  assert.equal(E.copySource(new Set(["2026-03-03", "2026-03-09"]), "2026-03-03", "2026-03-05"), null);   // only the day itself and a day after today
+  assert.equal(E.copySource(new Set([]), "2026-03-03", "2026-03-05"), null);   // nothing logged
+});
+
 // golden.edges: targeted cases (missing HRV, short history, sick, zero sleep, load spikes, kJ and lb entries, Melbourne
 // daylight saving). Each case names the time zone Swift used; Node picks up a change to process.env.TZ straight away.
 function inTimeZone(tz, run) {

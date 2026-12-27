@@ -273,8 +273,9 @@ struct AmountForm: View {
 
 /// A deleted entry's values, so Undo can put the same entry back.
 struct EntryCopy {
-    let id: UUID, day: String, meal: Meal, name: String, kcal: Double, proteinG: Double?, carbsG: Double?, fatG: Double?
-    let unit: String?, per100: Per100?, qty: Double?, portion: String?, portionAmount: Double?, source: String?, createdAt: Date
+    var id: UUID, day: String, createdAt: Date   // a copy to another day gets its own (MealCopy)
+    let meal: Meal, name: String, kcal: Double, proteinG: Double?, carbsG: Double?, fatG: Double?
+    let unit: String?, per100: Per100?, qty: Double?, portion: String?, portionAmount: Double?, source: String?
 
     init(_ e: FoodEntry) {
         (id, day, meal, name, kcal, proteinG, carbsG, fatG) = (e.id, e.day, e.meal, e.name, e.kcal, e.proteinG, e.carbsG, e.fatG)
