@@ -235,6 +235,31 @@ test("a meal can be copied from yesterday or a date, and undone", async t => {
   assert.deepEqual(problems, []);
 });
 
+test("the food CSV adds up to the totals on the Food tab", async t => {
+  const { page, problems } = await open(t, { fn: seed, arg: { now: Date.now() } });
+  const today = new Date().toISOString().slice(0, 10);
+  await page.click(`.tabs a[data-tab="settings"]`);
+  assert.equal(await page.locator("button:has-text('Export food log (CSV)')").count(), 0, "nothing to export yet");
+
+  const entries = Array.from({ length: 12 }, (_, i) => ({ id: `E${i}`, day: today, meal: ["breakfast", "lunch", "dinner", "snacks"][i % 4], name: `Food ${i}, plain`,
+    kcal: 100 / 3 + i * 7.7, proteinG: i % 5 ? i / 7 : null, carbsG: i / 3, fatG: i / 9, unit: i % 3 ? "g" : "ml",
+    per100: { kcal: 50, proteinG: null, carbsG: null, fatG: null }, qty: 1.5, portion: null, portionAmount: 40, source: null, createdAt: i }));
+  await page.evaluate(entries => localStorage.setItem("strain.web.food", JSON.stringify({ profile: { startWeightKg: 75, heightCm: 178, setAt: 0 }, entries })), entries);
+  await page.reload();
+  const [file] = await Promise.all([page.waitForEvent("download"), page.click("button:has-text('Export food log (CSV)')")]);
+  assert.equal(file.suggestedFilename(), `strain-food-${today}.csv`);
+  const lines = (await readFile(await file.path(), "utf8")).trimEnd().split("\n").slice(1);
+  assert.equal(lines.length, 12);
+  assert.ok(lines[0].startsWith(`${today},breakfast,"Food 0, plain",,33.333333,,0,0,60`), lines[0]);   // mL has its own column, no protein stays empty
+  const rows = lines.map(l => l.replace(/"[^"]*"/, "food").split(",")), sum = i => Math.round(rows.reduce((a, r) => a + Number(r[i]), 0));
+
+  await page.click(`.tabs a[data-tab="food"]`);
+  await page.waitForSelector(`h2:has-text("Meals · ${sum(4).toLocaleString("en-US")} kcal")`);
+  const tiles = await page.locator(".tiles").first().textContent();
+  for (const [name, i] of [["Protein", 5], ["Carbs", 6], ["Fat", 7]]) assert.match(tiles, new RegExp(`${name}\\s*${sum(i)} g`));
+  assert.deepEqual(problems, []);
+});
+
 test("a big Health import shows progress, can be cancelled, and holds back an update", async t => {
   const day = new Date(Date.now() - 864e5).toISOString().slice(0, 10);
   const record = `<Record type="HKQuantityTypeIdentifierRestingHeartRate" sourceName="Watch" unit="count/min" startDate="${day} 08:00:00 +0000" endDate="${day} 08:00:00 +0000" value="54"/>\n`;

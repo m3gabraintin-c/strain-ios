@@ -300,7 +300,7 @@ From top to bottom:
 
 **Exercises.** **Manage exercises** (opens **Exercises**) and **Routines** (opens **Routines**).
 
-**Backup.** **Export full backup (JSON)**, **Export sets (CSV)**, **Export sleep nights (CSV)** and **Export Apple Health workouts (CSV)** (the last two only when you have that data), and **Restore from backup**.
+**Backup.** **Export full backup (JSON)**, **Export sets (CSV)**, **Export food log (CSV)**, **Export sleep nights (CSV)** and **Export Apple Health workouts (CSV)** (the last three only when you have that data), and **Restore from backup**.
 
 **Share.** **Share link to Strain** shares or copies the page's address.
 
@@ -370,7 +370,7 @@ Everything lives in this browser, so a backup file is the only copy outside it.
 
 A backup from the web page restores in the iPhone app (Settings → Restore from backup), and an iPhone app backup restores here. The iPhone app ignores the web page's Apple Health import and typed health numbers.
 
-**Other exports.** **Export sets (CSV)** gives one row per set for a spreadsheet. **Export sleep nights (CSV)** and **Export Apple Health workouts (CSV)** export those parts of your import.
+**Other exports.** **Export sets (CSV)** gives one row per set for a spreadsheet. **Export food log (CSV)** gives one row per food: date, meal, food, grams, kcal, protein, carbs, fat and mL (drinks fill in mL instead of grams). Energy is always in kcal, and anything you didn't enter is left empty. **Export sleep nights (CSV)** and **Export Apple Health workouts (CSV)** export those parts of your import.
 
 ---
 

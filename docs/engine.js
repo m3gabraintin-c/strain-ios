@@ -406,6 +406,23 @@ export function copySource(loggedDays, day, today) {
   return others.filter(d => d < day).at(-1) ?? others.at(-1) ?? null;
 }
 
+// ============================================================ Food CSV (FoodCSV.swift)
+
+const CSV_MEALS = ["breakfast", "lunch", "dinner", "snacks"];
+/** Up to 6 decimals, so a day's rows add up to the total the app shows, with a dot and no thousands separator. */
+const csvNumber = x => (x == null ? "" : x.toFixed(6).replace(/\.?0+$/, ""));
+/** A CSV cell, quoted when needed. */
+export const csvField = s => (/[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
+/** The food log as a spreadsheet file, one row per entry: by day, then meal, then the order given (pass them in the order eaten).
+ *  rows: [{ day, meal, food, amount, isMl, kcal, proteinG, carbsG, fatG }]. Missing numbers are left empty, never 0. */
+export function foodCSV(rows) {
+  const meal = r => { const i = CSV_MEALS.indexOf(r.meal); return i < 0 ? 3 : i; };
+  const sorted = [...rows].sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : meal(a) - meal(b)));
+  return ["date,meal,food,grams,kcal,protein_g,carbs_g,fat_g,ml",
+    ...sorted.map(r => [r.day, CSV_MEALS[meal(r)], csvField(r.food), r.isMl ? "" : csvNumber(r.amount), csvNumber(r.kcal),
+      csvNumber(r.proteinG), csvNumber(r.carbsG), csvNumber(r.fatG), r.isMl ? csvNumber(r.amount) : ""].join(","))].join("\n") + "\n";
+}
+
 // ============================================================ Routines (RoutinePlan.swift)
 // Today's run through a routine: its own order and skipped exercises, so changes mid-session never touch
 // the saved routine. Kept in prefs for one day, not in the log or backups. Functions return new plans.
