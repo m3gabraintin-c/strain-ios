@@ -207,6 +207,16 @@ struct Backup: Codable, Equatable {
         }
         return lines.joined(separator: "\n") + "\n"
     }
+
+    /// One row per food eaten. Quick adds have no amount.
+    static func foodCSV(from context: ModelContext) throws -> String {
+        let entries = try context.fetch(FetchDescriptor<FoodEntry>(sortBy: [SortDescriptor(\.createdAt)]))
+        return FoodCSV.text(entries.map { e in
+            let amount = e.per100 == nil ? nil : e.qty.flatMap { q in e.portionAmount.map { q * $0 } }
+            return FoodCSV.Row(day: e.day, meal: e.mealRaw, food: e.name, amount: amount, isMl: e.unit == "ml", kcal: e.kcal,
+                               proteinG: e.proteinG, carbsG: e.carbsG, fatG: e.fatG)
+        })
+    }
 }
 
 /// Wraps exported bytes for SwiftUI's file exporter (saves through the Files app).

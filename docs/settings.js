@@ -146,6 +146,7 @@ export function renderSettings() {
     card(header("Exercises", { color: "strength", glyph: "🏋" }), h("div", { class: "list" }, row("Manage exercises", () => openSheet("Exercises", exercisesSheet)), row("Routines", () => openSheet("Routines", routinesSheet)))),
     card(header("Backup", { color: "load", glyph: "⇅" }),
       h("div", { class: "list" }, row("Export full backup (JSON)", exportBackup), row("Export sets (CSV)", exportCSV),
+        food.entries.length > 0 && row("Export food log (CSV)", exportFoodCSV),
         Object.keys(health.imported?.sleepNights ?? {}).length > 0 && row("Export sleep nights (CSV)", exportSleepCSV),
         workouts().length > 0 && row("Export Apple Health workouts (CSV)", exportWorkoutsCSV),
         row("Restore from backup", () => { if (confirm("Restore from a backup? Entries from the file are added, and entries that already exist are updated. Nothing is deleted.")) $("backup-file").click(); })),
@@ -328,12 +329,18 @@ export function exportBackup() {
 }
 function exportCSV() {
   const iso = ms => new Date(ms).toISOString().replace(/\.\d{3}Z$/, "Z");
-  const field = v => (/[",\n\r]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
   const sets = db.sessions.flatMap(s => s.sets.map(x => ({ x, s }))).sort((a, b) => a.x.createdAt - b.x.createdAt);
   const lines = ["session_date,session_id,exercise,type,per_arm,reps,weight_kg,note,set_time,session_minutes,effort",
-    ...sets.map(({ x, s: ss }) => { const e = exById(x.exerciseID); return [iso(refToMs(ss.date)), ss.id, field(e?.name ?? ""), e?.kind ?? "", e?.perArm ? "yes" : "no",
-      x.reps, x.weightKg, field(x.note), iso(refToMs(x.createdAt)), ss.durationMinutes ?? "", ss.effort ?? ""].join(","); })];
+    ...sets.map(({ x, s: ss }) => { const e = exById(x.exerciseID); return [iso(refToMs(ss.date)), ss.id, E.csvField(e?.name ?? ""), e?.kind ?? "", e?.perArm ? "yes" : "no",
+      x.reps, x.weightKg, E.csvField(x.note), iso(refToMs(x.createdAt)), ss.durationMinutes ?? "", ss.effort ?? ""].join(","); })];
   download(`strain-sets-${today()}.csv`, lines.join("\n") + "\n", "text/csv");
+}
+
+/** One row per food eaten (Backup.foodCSV). Quick adds have no amount. */
+function exportFoodCSV() {
+  const rows = [...food.entries].sort((a, b) => a.createdAt - b.createdAt).map(e => (
+    { ...e, food: e.name, amount: e.per100 && e.qty != null && e.portionAmount != null ? e.qty * e.portionAmount : null, isMl: e.unit === "ml" }));
+  download(`strain-food-${today()}.csv`, E.foodCSV(rows), "text/csv");
 }
 
 /** Numbers with a dot and no thousands separator, for spreadsheets (HealthCSV in Backup.swift). */

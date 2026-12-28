@@ -10,6 +10,8 @@ struct SettingsView: View {
     @AppStorage(Prefs.weightUnit) private var unit = WeightUnit.current.rawValue
     @AppStorage(Prefs.weeklySummary) private var weeklySummary = false
 
+    @Query(SettingsView.anyFood) private var anyFood: [FoodEntry]
+
     @State private var exportDoc: ExportFile?
     @State private var exportType = UTType.json
     @State private var exportName = ""
@@ -18,6 +20,13 @@ struct SettingsView: View {
     @State private var picked: URL?
     @State private var message: String?
     @State private var notificationsOff = false
+
+    /// One entry is enough to know there's something to export.
+    private static let anyFood: FetchDescriptor<FoodEntry> = {
+        var d = FetchDescriptor<FoodEntry>()
+        d.fetchLimit = 1
+        return d
+    }()
 
     var body: some View {
         NavigationStack {
@@ -70,6 +79,8 @@ struct SettingsView: View {
                 Section {
                     Button("Export full backup (JSON)", systemImage: "square.and.arrow.up") { export(json: true) }
                     Button("Export sets (CSV)", systemImage: "tablecells") { export(json: false) }
+                    Button("Export food log (CSV)", systemImage: "fork.knife") { exportFood() }
+                        .disabled(anyFood.isEmpty)
                     Button("Export sleep nights (CSV)", systemImage: "bed.double") { exportHealth(sleep: true) }
                         .disabled(health.snapshot?.sleepNights.isEmpty ?? true)
                     Button("Export Apple Health workouts (CSV)", systemImage: "figure.run") { exportHealth(sleep: false) }
@@ -169,6 +180,16 @@ struct SettingsView: View {
                 exportType = .commaSeparatedText
                 exportName = "Strain-Sets-\(date)"
             }
+        } catch {
+            message = "Export failed: \(error.localizedDescription)"
+        }
+    }
+
+    private func exportFood() {
+        do {
+            exportDoc = ExportFile(data: Data(try Backup.foodCSV(from: context).utf8))
+            exportType = .commaSeparatedText
+            exportName = "Strain-Food-\(Calendar.autoupdatingCurrent.dayKey())"
         } catch {
             message = "Export failed: \(error.localizedDescription)"
         }

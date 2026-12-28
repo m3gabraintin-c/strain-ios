@@ -269,6 +269,36 @@ struct LogStoreTests {
         #expect(try ctx.fetchCount(FetchDescriptor<FoodEntry>()) == 3)
     }
 
+    /// Reads the CSV back and compares each day's sums with the totals worked out as the Food tab does.
+    @Test func foodCSVAddsUpToTheTotalsInTheApp() throws {
+        let c = try Store.container(inMemory: true)
+        let ctx = c.mainContext
+        for i in 0..<40 {
+            let e = FoodEntry(day: i % 2 == 0 ? "2026-03-01" : "2026-03-02", meal: Meal.allCases[i % 4], name: "Food \(i)", kcal: Double(i) * 7.7 / 3,
+                              createdAt: Date(timeIntervalSinceReferenceDate: Double(i)))
+            if i % 5 != 0 {   // the rest are quick adds
+                e.per100 = Per100(kcal: 7.7)
+                (e.unit, e.qty, e.portionAmount) = (i % 3 == 0 ? "ml" : "g", 1.5, Double(i))
+                (e.proteinG, e.fatG) = (Double(i) / 7, Double(i) / 9)
+            }
+            ctx.insert(e)
+        }
+        try ctx.save()
+        let rows = try Backup.foodCSV(from: ctx).split(separator: "\n").map { $0.split(separator: ",", omittingEmptySubsequences: false).map(String.init) }
+        #expect(rows.count == 41 && rows.allSatisfy { $0.count == 9 })
+        let entries = try ctx.fetch(FetchDescriptor<FoodEntry>())
+        for day in ["2026-03-01", "2026-03-02"] {
+            let eaten = entries.filter { $0.day == day }, lines = rows.filter { $0[0] == day }
+            let sum = { (column: Int) in lines.reduce(0) { $0 + (Double($1[column]) ?? 0) } }
+            #expect(FoodPrefs.number(sum(4)) == FoodPrefs.number(eaten.reduce(0) { $0 + $1.kcal }))
+            #expect(Int(sum(5).rounded()) == Int(eaten.reduce(0) { $0 + ($1.proteinG ?? 0) }.rounded()))
+            #expect(Int(sum(7).rounded()) == Int(eaten.reduce(0) { $0 + ($1.fatG ?? 0) }.rounded()))
+        }
+        #expect(rows.first { $0[2] == "Food 2" }.map { [$0[3], $0[8], $0[6]] } == ["3", "", ""])   // carbs not on the label
+        #expect(rows.first { $0[2] == "Food 3" }.map { [$0[3], $0[8]] } == ["", "4.5"])            // mL has its own column
+        #expect(rows.first { $0[2] == "Food 5" }.map { [$0[3], $0[8], $0[5]] } == ["", "", ""])    // a quick add
+    }
+
     @Test func checkInsFeedTheEngineAndTypedSleepOnlyFillsGaps() throws {
         var cal = Calendar(identifier: .gregorian)
         cal.timeZone = TimeZone(identifier: "UTC")!
