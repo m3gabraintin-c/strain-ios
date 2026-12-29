@@ -111,7 +111,9 @@ struct StrengthSessionDetailView: View {
                     StatTile(title: "Strength load", value: session.load.map { $0.formatted(.number.precision(.fractionLength(0))) } ?? "Not available",
                              detail: "minutes × effort")
                 }
-                if session.load == nil {
+                if !session.countsTowardLoad {
+                    Caption("Only warm-ups were logged, and they don't count toward training load.")
+                } else if session.load == nil {
                     Caption("Add duration and effort in Log → History so this session counts toward training load.")
                 }
             }

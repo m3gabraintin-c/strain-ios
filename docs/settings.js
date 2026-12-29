@@ -330,9 +330,9 @@ export function exportBackup() {
 function exportCSV() {
   const iso = ms => new Date(ms).toISOString().replace(/\.\d{3}Z$/, "Z");
   const sets = db.sessions.flatMap(s => s.sets.map(x => ({ x, s }))).sort((a, b) => a.x.createdAt - b.x.createdAt);
-  const lines = ["session_date,session_id,exercise,type,per_arm,reps,weight_kg,note,set_time,session_minutes,effort",
+  const lines = ["session_date,session_id,exercise,type,per_arm,reps,weight_kg,note,set_time,session_minutes,effort,set_type",
     ...sets.map(({ x, s: ss }) => { const e = exById(x.exerciseID); return [iso(refToMs(ss.date)), ss.id, E.csvField(e?.name ?? ""), e?.kind ?? "", e?.perArm ? "yes" : "no",
-      x.reps, x.weightKg, E.csvField(x.note), iso(refToMs(x.createdAt)), ss.durationMinutes ?? "", ss.effort ?? ""].join(","); })];
+      x.reps, x.weightKg, E.csvField(x.note), iso(refToMs(x.createdAt)), ss.durationMinutes ?? "", ss.effort ?? "", x.type ?? "normal"].join(","); })];
   download(`strain-sets-${today()}.csv`, lines.join("\n") + "\n", "text/csv");
 }
 
@@ -407,6 +407,7 @@ function merge(b) {
       let set = session.sets.find(x => x.id === up(d.id));
       if (!set) { set = { id: up(d.id) }; session.sets.push(set); added++; }
       Object.assign(set, { exerciseID: remap[up(d.exerciseID)], reps: d.reps, weightKg: d.weightKg, note: typeof d.note === "string" ? d.note : "", createdAt: d.createdAt });
+      if (E.SET_TYPES.includes(d.type)) set.type = d.type;   // an older backup doesn't say, so it leaves the type alone
     }
   }
   if (finite(b.sleepTargetHours)) db.sleepTargetHours = b.sleepTargetHours;

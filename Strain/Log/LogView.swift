@@ -24,6 +24,7 @@ struct LogView: View {
     @State private var reps = 10
     @State private var weight = 0.0
     @State private var note = ""
+    @State private var type = SetType.normal
     @AppStorage(Prefs.weightUnit) private var unitRaw = WeightUnit.current.rawValue   // redraws when the unit changes
 
     private var calendar: Calendar { .autoupdatingCurrent }
@@ -40,14 +41,15 @@ struct LogView: View {
         let ids = plan?.remaining ?? routine.exerciseIDs
         return ids.compactMap { id in exercises.first { $0.id == id } }
     }
-    private var doneToday: Set<UUID> { Set(todaySession?.sets.compactMap { $0.exercise?.id } ?? []) }
+    /// Exercises with a set today that wasn't a warm-up.
+    private var doneToday: Set<UUID> { Set(todaySession?.sets.filter(\.type.counts).compactMap { $0.exercise?.id } ?? []) }
     /// Picking a routine starts today's plan for it; "All exercises" ends it.
     private var routineChoice: Binding<String> {
         Binding(get: { activeRoutineID }, set: { id in
             if let r = routines.first(where: { $0.id.uuidString == id }) { start(r) } else { endRoutine() }
         })
     }
-    private func setsToday(_ ex: Exercise) -> Int { todaySession?.sets.filter { $0.exercise?.id == ex.id }.count ?? 0 }
+    private func setsToday(_ ex: Exercise) -> Int { todaySession?.sets.filter { $0.exercise?.id == ex.id && $0.type.counts }.count ?? 0 }
     private var todaySession: TrainingSession? { sessions.first { calendar.isDateInToday($0.date) } }
 
     var body: some View {
@@ -146,6 +148,7 @@ struct LogView: View {
                         }
                         WeightField(title: ex.kind == .bodyweight ? "Added weight" : (ex.perArm ? "Weight per arm" : "Weight"),
                                     weightKg: $weight)
+                        SetTypePicker(type: $type)
                         TextField("Note (optional)", text: $note)
                         Picker("Rest timer", selection: $restSeconds) {
                             Text("Off").tag(0)
@@ -154,7 +157,7 @@ struct LogView: View {
                     } header: {
                         Text("New set")
                     } footer: {
-                        if let last = ex.lastSet {
+                        if let last = ex.prefillSet {
                             Text("Pre-filled from your last \(ex.name): \(last.reps) reps, \(last.weightText), \(last.createdAt.formatted(date: .abbreviated, time: .omitted)).")
                         }
                     }
@@ -229,17 +232,18 @@ struct LogView: View {
             HStack(spacing: 12) {
                 if let last = ex.lastSet {
                     Button {
-                        add(ex, reps: last.reps, weight: last.weightKg, note: last.note)
+                        add(ex, reps: last.reps, weight: last.weightKg, note: last.note, type: last.type)
                     } label: {
-                        Label("Repeat " + ex.describe(SetRecord(date: last.createdAt, reps: last.reps, weightKg: last.weightKg)),
-                              systemImage: "arrow.counterclockwise")
+                        let kind = last.type.badge.map { " (\($0.lowercased()))" } ?? ""
+                        let text = ex.describe(SetRecord(date: last.createdAt, reps: last.reps, weightKg: last.weightKg))
+                        Label("Repeat \(text)\(kind)", systemImage: "arrow.counterclockwise")
                             .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.bordered)
                 }
                 Button {
-                    add(ex, reps: reps, weight: weight, note: note)
-                    if logError == nil { note = "" }
+                    add(ex, reps: reps, weight: weight, note: note, type: type)
+                    if logError == nil { note = ""; type = .normal }
                 } label: {
                     Label("Add set", systemImage: "plus").frame(maxWidth: .infinity)
                 }
@@ -320,14 +324,15 @@ struct LogView: View {
     }
 
     private func prefill() {
-        guard let last = selected?.lastSet else { return }
+        type = .normal
+        guard let last = selected?.prefillSet else { return }
         reps = last.reps
         weight = last.weightKg
     }
 
-    private func add(_ exercise: Exercise, reps: Int, weight: Double, note: String) {
+    private func add(_ exercise: Exercise, reps: Int, weight: Double, note: String, type: SetType) {
         do {
-            let logged = try SetLogger.log(exercise, reps: reps, weightKg: weight, note: note, in: context, calendar: calendar)
+            let logged = try SetLogger.log(exercise, reps: reps, weightKg: weight, note: note, type: type, in: context, calendar: calendar)
             logError = nil
             if let text = logged.personalBest {
                 personalBest = text
@@ -341,6 +346,16 @@ struct LogView: View {
             AccessibilityNotification.Announcement(problem.message).post()
         } catch {
             logError = "Couldn't save the set: \(error.localizedDescription)"
+        }
+    }
+}
+
+struct SetTypePicker: View {
+    @Binding var type: SetType
+
+    var body: some View {
+        Picker("Set type", selection: $type) {
+            ForEach(SetType.allCases, id: \.self) { Text($0.label).tag($0) }
         }
     }
 }
@@ -388,7 +403,10 @@ struct SessionDetails: View {
             Text("Not set").tag(Int?.none)
             ForEach(1...10, id: \.self) { Text("\($0)").tag(Optional($0)) }
         }
-        if session.load == nil {
+        if !session.countsTowardLoad {
+            Text("Only warm-ups so far, and they don't count toward strength load.")
+                .font(.footnote).foregroundStyle(.secondary)
+        } else if session.load == nil {
             Text("Enter duration and effort so this session counts toward strength load.")
                 .font(.footnote).foregroundStyle(.secondary)
         }
@@ -420,7 +438,7 @@ struct SetRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text("\(set.exercise?.name ?? "Unknown") · \(set.reps) reps").font(.body)
-            Text([set.weightText, set.note].filter { !$0.isEmpty }.joined(separator: " · "))
+            Text([set.type.badge ?? "", set.weightText, set.note].filter { !$0.isEmpty }.joined(separator: " · "))
                 .font(.footnote).foregroundStyle(.secondary)
         }
         .accessibilityElement(children: .combine)
@@ -439,6 +457,7 @@ struct SetEditor: View {
             Form {
                 Stepper(value: $set.reps, in: 0...1000) { LabeledContent("Reps", value: "\(set.reps)") }
                 WeightField(title: set.exercise?.kind == .bodyweight ? "Added weight" : "Weight", weightKg: $set.weightKg)
+                SetTypePicker(type: $set.type)
                 TextField("Note (optional)", text: $set.note)
                 Button("Delete set", role: .destructive) {
                     dismiss()

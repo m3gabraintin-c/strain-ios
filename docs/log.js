@@ -1,12 +1,12 @@
 import * as E from "./engine.js";
-import { $, caption, card, changed, db, describeRecord, exById, fromUnit, h, header, lastSetOf, longDate, msToRef, nowRef, num,
-  openSheet, plural, popSheet, prefs, records, refToMs, replaceSheet, save, sessionLoad, shortDate, stepper, tapCard, toast,
-  todaySession, toUnit, undoable, unit, unitStep, uuid, weightText } from "./ui.js";
+import { $, caption, card, changed, countsTowardLoad, db, describeRecord, exById, fromUnit, h, header, lastSetOf, longDate, msToRef, nowRef, num,
+  openSheet, plural, popSheet, prefillSetOf, prefs, records, refToMs, replaceSheet, save, sessionLoad, SET_TYPE_NAME, shortDate, stepper, tapCard, toast,
+  todaySession, toUnit, typeBadge, undoable, unit, unitStep, uuid, weightText } from "./ui.js";
 import { refresh, shownTab } from "./app.js";
 
 // ============================================================ Log
 
-let selected = null, logReps = null, logWeight = null;
+let selected = null, logReps = null, logWeight = null, logType = "normal";
 let restUntil = 0, bestNotice = null;
 export const routineById = id => db.routines.find(r => r.id === id);
 const restText = sec => sec % 60 ? (sec < 60 ? `${sec} s` : `${Math.floor(sec / 60)} min ${sec % 60} s`) : `${sec / 60} min`;
@@ -35,9 +35,11 @@ const currentPlan = () => {
   const p = prefs.routinePlan;
   return p && p.routineID === prefs.activeRoutine && p.day === E.dayKey() && routineById(p.routineID) ? p : null;
 };
+/** Exercises with a set in this session that wasn't a warm-up. */
+const doneIn = session => new Set((session?.sets ?? []).filter(x => E.setCounts(x.type)).map(x => x.exerciseID));
 /** One tap: today's plan from the routine's order, first exercise selected and pre-filled from its last set. */
 function startRoutine(r) {
-  const done = new Set((todaySession()?.sets ?? []).map(x => x.exerciseID));
+  const done = doneIn(todaySession());
   const p = E.startPlan(r.id, E.dayKey(), r.exerciseIDs, new Set(db.exercises.filter(e => !e.isArchived).map(e => e.id)));
   prefs.activeRoutine = r.id; prefs.routinePlan = p;
   selected = E.planNext(p, null, done) ?? E.planRemaining(p)[0] ?? null; logReps = logWeight = null;
@@ -53,23 +55,23 @@ export function renderLog() {
   const all = db.exercises.filter(e => !e.isArchived);
   const active = routine ? (plan ? E.planRemaining(plan) : routine.exerciseIDs).map(exById).filter(e => e && !e.isArchived) : all;
   if (!exById(selected) || exById(selected).isArchived) { selected = active[0]?.id ?? null; logReps = logWeight = null; }
-  const ex = exById(selected), last = ex && lastSetOf(ex.id);
-  if (logReps == null) { logReps = last?.reps ?? 10; logWeight = last?.weightKg ?? 0; }   // logWeight is kg
+  const ex = exById(selected), last = ex && lastSetOf(ex.id), from = ex && prefillSetOf(ex.id);
+  if (logReps == null) { logReps = from?.reps ?? 10; logWeight = from?.weightKg ?? 0; logType = "normal"; }   // logWeight is kg
   const session = todaySession();
-  const add = (reps, weightKg, note) => {
+  const add = (reps, weightKg, note, type) => {
     let s = todaySession();
     if (!s) { s = { id: uuid(), date: nowRef(), durationMinutes: null, effort: null, sets: [] }; db.sessions.push(s); }
-    // A personal best beats every earlier set of this exercise; the very first set doesn't count as one.
+    // A personal best beats every earlier set of this exercise, warm-ups aside; the very first set doesn't count as one.
     const repsFirst = ex.kind === "bodyweight", top = E.best(records(ex.id), repsFirst), rec = { reps, weightKg };
-    const isBest = top && E.isBetter(rec, top, repsFirst);
-    s.sets.push({ id: uuid(), exerciseID: ex.id, reps, weightKg, note, createdAt: nowRef() });
+    const isBest = E.setCounts(type) && top && E.isBetter(rec, top, repsFirst);
+    s.sets.push({ id: uuid(), exerciseID: ex.id, reps, weightKg, note, type, createdAt: nowRef() });
     if (prefs.restSeconds > 0) startRest(Date.now() + prefs.restSeconds * 1000);
     if (isBest) { bestNotice = `🏆 New personal best: ${describeRecord(ex, rec)}`; setTimeout(() => { bestNotice = null; if (shownTab === "log") refresh(); }, 5000); }
     changed(); toast(`Added: ${ex.name}, ${reps} reps.`);
     restTick();
   };
-  const doneToday = new Set((session?.sets ?? []).map(x => x.exerciseID));
-  const countToday = id => (session?.sets ?? []).filter(x => x.exerciseID === id).length;
+  const doneToday = doneIn(session);
+  const countToday = id => (session?.sets ?? []).filter(x => x.exerciseID === id && E.setCounts(x.type)).length;
   const next = plan && exById(E.planNext(plan, selected, doneToday));
   return [
     !routine && db.routines.length > 0 && all.length > 0 && card(
@@ -102,18 +104,21 @@ export function renderLog() {
         h("label", { class: "field" }, "Reps", stepper("reps", logReps, 1, 0, 1000, "reps")),
         h("label", { class: "field" }, `${ex.kind === "bodyweight" ? "Added weight" : ex.perArm ? "Weight per arm" : "Weight"} (${unit()})`,
           stepper("weight", +toUnit(logWeight).toFixed(2), unitStep(), 0, Math.round(toUnit(1000)), `weight in ${unit() === "lb" ? "pounds" : "kilograms"}`)),
+        h("label", { class: "field" }, "Set type", typeSelect("set-type", logType)),
         h("label", { class: "field" }, "Note", h("input", { id: "note", type: "text", maxlength: 200, placeholder: "optional" })),
         h("label", { class: "field" }, "Rest timer", h("select", { onchange: e => { prefs.restSeconds = +e.target.value; save(); } },
           [0, 30, 60, 90, 120, 180].map(v => h("option", { value: v, selected: v === prefs.restSeconds }, v ? restText(v) : "Off")))),
-        last && caption(`Pre-filled from your last ${ex.name}: ${last.reps} reps, ${weightText(last)}, ${shortDate(refToMs(last.createdAt))}.`),
+        from && caption(`Pre-filled from your last ${ex.name}: ${from.reps} reps, ${weightText(from)}, ${shortDate(refToMs(from.createdAt))}.`),
         h("div", { class: "row" },
-          last && h("button", { class: "btn", type: "button", style: "flex:1", onclick: () => add(last.reps, last.weightKg, last.note) },
-            "↺ Repeat " + describeRecord(ex, { reps: last.reps, weightKg: last.weightKg })),
+          last && h("button", { class: "btn", type: "button", style: "flex:1", onclick: () => add(last.reps, last.weightKg, last.note, last.type ?? "normal") },
+            "↺ Repeat " + describeRecord(ex, { reps: last.reps, weightKg: last.weightKg }) + (typeBadge(last) ? ` (${typeBadge(last).toLowerCase()})` : "")),
           h("button", { class: "btn primary", type: "button", style: "flex:1", onclick: () => {
             const reps = Math.round(+$("reps").value), weightKg = fromUnit(+$("weight").value);
             if (!(reps >= 0 && reps <= 1000) || !(weightKg >= 0 && weightKg <= 1000)) { toast(`Reps must be 0–1000 and weight 0–${Math.round(toUnit(1000))} ${unit()}.`); return; }
             logReps = reps; logWeight = weightKg;
-            add(reps, weightKg, $("note").value.trim());
+            const type = $("set-type").value;
+            logType = "normal";   // back to normal, so a warm-up can't quietly turn the next set into one
+            add(reps, weightKg, $("note").value.trim(), type);
           } }, "+ Add set")),
         bestNotice && h("p", { class: "best-notice", role: "status" }, bestNotice),
         restBar(),
@@ -123,7 +128,8 @@ export function renderLog() {
   ];
 }
 // Keep typed values when the page redraws.
-document.addEventListener("change", e => { if (e.target.id === "reps") logReps = +e.target.value; if (e.target.id === "weight") logWeight = fromUnit(+e.target.value); });
+document.addEventListener("change", e => { if (e.target.id === "reps") logReps = +e.target.value; if (e.target.id === "weight") logWeight = fromUnit(+e.target.value); if (e.target.id === "set-type") logType = e.target.value; });
+const typeSelect = (id, value) => h("select", { id }, E.SET_TYPES.map(t => h("option", { value: t, selected: t === value }, SET_TYPE_NAME[t])));
 
 /** Duration, effort and the sets of one session (SessionDetails in LogView.swift). */
 function sessionDetails(session) {
@@ -134,13 +140,14 @@ function sessionDetails(session) {
         onchange: e => { const v = e.target.value === "" ? null : +e.target.value; if (v != null && !(v >= 0 && v <= 600)) { toast("Duration must be 0–600 minutes."); return; } session.durationMinutes = v; changed(); } })),
       h("label", { class: "field" }, "Effort (1–10)", h("select", { onchange: e => { session.effort = e.target.value === "" ? null : +e.target.value; changed(); } },
         h("option", { value: "" }, "Not set"), Array.from({ length: 10 }, (_, i) => h("option", { value: String(i + 1), selected: session.effort === i + 1 }, String(i + 1)))))),
-    sessionLoad(session) == null ? caption("Enter duration and effort so this session counts toward strength load.")
+    !countsTowardLoad(session) ? caption("Only warm-ups so far, and they don't count toward strength load.")
+      : sessionLoad(session) == null ? caption("Enter duration and effort so this session counts toward strength load.")
                                  : caption(`Strength load ${num(sessionLoad(session), 0)} (minutes × effort).`),
     h("div", { class: "list" }, [...session.sets].sort((a, b) => a.createdAt - b.createdAt).map(set =>
       h("button", { class: "item", type: "button", onclick: () => openSheet(exById(set.exerciseID)?.name ?? "Set", () => setEditor(id, set.id)),
-                    "aria-label": `${exById(set.exerciseID)?.name ?? "Unknown"}, ${set.reps} reps, ${weightText(set)}${set.note ? `, ${set.note}` : ""}. Edit` },
+                    "aria-label": `${exById(set.exerciseID)?.name ?? "Unknown"}, ${set.reps} reps, ${typeBadge(set) ? `${typeBadge(set)}, ` : ""}${weightText(set)}${set.note ? `, ${set.note}` : ""}. Edit` },
         h("span", { class: "grow" }, h("span", null, `${exById(set.exerciseID)?.name ?? "Unknown"} · ${set.reps} reps`),
-          h("small", null, [weightText(set), set.note].filter(Boolean).join(" · "))), h("span", { class: "chev", "aria-hidden": "true" }, "›")))),
+          h("small", null, [typeBadge(set), weightText(set), set.note].filter(Boolean).join(" · "))), h("span", { class: "chev", "aria-hidden": "true" }, "›")))),
   ];
 }
 function deleteSet(session, set) {
@@ -159,11 +166,12 @@ function setEditor(sessionId, setId) {
   return [
     card(h("label", { class: "field" }, "Reps", stepper("edit-reps", set.reps, 1, 0, 1000, "reps")),
       h("label", { class: "field" }, `${bw ? "Added weight" : "Weight"} (${unit()})`, stepper("edit-weight", +toUnit(set.weightKg).toFixed(2), unitStep(), 0, Math.round(toUnit(1000)), "weight")),
+      h("label", { class: "field" }, "Set type", typeSelect("edit-type", set.type ?? "normal")),
       h("label", { class: "field" }, "Note", h("input", { id: "edit-note", type: "text", maxlength: 200, value: set.note }))),
     h("button", { class: "btn primary wide", type: "button", onclick: () => {
       const reps = Math.round(+$("edit-reps").value), w = fromUnit(+$("edit-weight").value);
       if (!(reps >= 0 && reps <= 1000) || !(w >= 0 && w <= 1000)) { toast("Reps and weight must be between 0 and 1000."); return; }
-      Object.assign(set, { reps, weightKg: w, note: $("edit-note").value.trim() });
+      Object.assign(set, { reps, weightKg: w, type: $("edit-type").value, note: $("edit-note").value.trim() });
       changed(); popSheet();
     } }, "Save"),
     h("button", { class: "btn destructive wide", type: "button", onclick: () => { popSheet(); deleteSet(session, set); } }, "Delete set"),

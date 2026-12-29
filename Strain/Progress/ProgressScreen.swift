@@ -9,7 +9,7 @@ struct ProgressList: View {
     @AppStorage(Prefs.weightUnit) private var unitRaw = WeightUnit.current.rawValue
 
     var body: some View {
-        let used = exercises.filter { !$0.sets.isEmpty }
+        let used = exercises.filter { !$0.records.isEmpty }
         if used.isEmpty {
             Card {
                 CardHeader(title: "No progress yet", symbol: "chart.bar.fill", color: Theme.strength)
@@ -105,6 +105,7 @@ struct ExerciseProgressView: View {
                 stat("Total reps", "\(records.reduce(0) { $0 + $1.reps })", "repeat")
                 stat("Sets logged", "\(records.count)", "square.stack.3d.up.fill")
             }
+            if records.count < exercise.sets.count { Caption("Warm-ups aren't counted on this page.") }
             Card {
                 CardHeader(title: repsFirst ? "Weekly reps" : "Weekly volume", symbol: "chart.bar.fill", color: Theme.strength,
                            trailing: "last 12 weeks")
@@ -184,8 +185,9 @@ extension Exercise {
         }
     }
 
+    /// Every set that counts towards progress and records, so not warm-ups.
     var records: [SetRecord] {
-        sets.map { SetRecord(date: $0.createdAt, reps: $0.reps, weightKg: $0.weightKg) }
+        sets.filter(\.type.counts).map { SetRecord(date: $0.createdAt, reps: $0.reps, weightKg: $0.weightKg) }
     }
 
     func describe(_ r: SetRecord) -> String {

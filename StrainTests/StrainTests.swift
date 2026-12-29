@@ -152,6 +152,89 @@ struct LogStoreTests {
         #expect(try ctx.fetchCount(FetchDescriptor<Routine>()) == 1)
     }
 
+    /// Phones with a log from before set types: every row survives the new column, and old sets are normal.
+    @Test func storeFromBeforeSetTypesStillOpens() throws {
+        let url = URL.temporaryDirectory.appending(path: "strain-old-\(UUID()).store")
+        let old = Schema([BeforeSetTypes.Exercise.self, BeforeSetTypes.TrainingSession.self, BeforeSetTypes.ExerciseSet.self, CheckIn.self,
+                          Routine.self, SavedFood.self, FoodEntry.self, BurnEntry.self, WeighIn.self])
+        #expect(old.entities.map(\.name).sorted() == Store.schema.entities.map(\.name).sorted())
+        #expect(old.entitiesByName["ExerciseSet"]?.attributesByName["typeRaw"] == nil)
+        var container: ModelContainer? = try ModelContainer(for: old, configurations: ModelConfiguration(schema: old, url: url))
+        do {
+            let ctx = container!.mainContext
+            let curls = BeforeSetTypes.Exercise(name: "Test curls"), session = BeforeSetTypes.TrainingSession()
+            ctx.insert(curls); ctx.insert(session)
+            ctx.insert(BeforeSetTypes.ExerciseSet(reps: 10, weightKg: 12.5, note: "first", exercise: curls, session: session))
+            ctx.insert(BeforeSetTypes.ExerciseSet(reps: 8, weightKg: 14, note: "", exercise: curls, session: session))
+            ctx.insert(CheckIn(day: "2026-03-01", sleepQuality: 4, energy: 4, soreness: 2))
+            try ctx.save()
+        }
+        container = nil
+
+        container = try Store.container(url: url)
+        var ctx = container!.mainContext
+        let byReps = FetchDescriptor<ExerciseSet>(sortBy: [SortDescriptor(\.reps)])
+        var sets = try ctx.fetch(byReps)
+        #expect(sets.map(\.reps) == [8, 10] && sets.map(\.weightKg) == [14, 12.5] && sets.map(\.note) == ["", "first"])
+        #expect(sets.allSatisfy { $0.type == .normal && $0.exercise?.name == "Test curls" && $0.session?.load == 280 })
+        #expect(try ctx.fetchCount(FetchDescriptor<CheckIn>()) == 1)
+        try #require(sets.first).type = .warmUp
+        try ctx.save()
+        container = nil
+
+        container = try Store.container(url: url)
+        ctx = container!.mainContext
+        sets = try ctx.fetch(byReps)
+        #expect(sets.map(\.type) == [.warmUp, .normal])
+    }
+
+    @Test func setTypesRoundTripThroughBackupAndCSV() throws {
+        let source = try Store.container(inMemory: true)
+        let (curls, session, first) = populate(source.mainContext)
+        for (i, type) in SetType.allCases.enumerated() {
+            source.mainContext.insert(ExerciseSet(reps: 30 + i, weightKg: 5, type: type, exercise: curls, session: session))
+        }
+        try source.mainContext.save()
+        let backup = try Backup.make(from: source.mainContext, sleepTargetHours: 8)
+        let target = try Store.container(inMemory: true), ctx = target.mainContext
+        try Backup.decode(backup.encoded()).restore(into: ctx)
+        let copies = try ctx.fetch(FetchDescriptor<ExerciseSet>(predicate: #Predicate { $0.reps >= 30 }, sortBy: [SortDescriptor(\.reps)]))
+        #expect(copies.map(\.type) == SetType.allCases)
+
+        let lines = try Backup.csv(from: ctx).split(separator: "\n")
+        #expect(lines[0].hasSuffix(",effort,set_type"))
+        for type in SetType.allCases { #expect(lines.contains { $0.hasSuffix(",7," + type.rawValue) }) }
+
+        // A file from before set types has no type, so it doesn't undo a mark made since.
+        var older = backup
+        for s in older.sessions.indices { for i in older.sessions[s].sets.indices { older.sessions[s].sets[i].type = nil } }
+        first.type = .dropSet
+        try Backup.decode(older.encoded()).restore(into: source.mainContext)
+        #expect(first.type == .dropSet)
+    }
+
+    @Test func warmUpsDoNotCountTowardsProgressRecordsOrLoad() throws {
+        let c = try Store.container(inMemory: true), ctx = c.mainContext
+        let squat = Exercise(name: "Test squat", kind: .weighted)
+        ctx.insert(squat)
+        let start = Date(timeIntervalSince1970: 1_700_000_000)
+        func log(_ kg: Double, _ type: SetType, _ minute: Double) throws -> SetLogger.Logged {
+            try SetLogger.log(squat, reps: 5, weightKg: kg, type: type, in: ctx, now: start.addingTimeInterval(minute * 60))
+        }
+        let session = try log(40, .warmUp, 0).session
+        (session.durationMinutes, session.effort) = (40, 7)
+        #expect(squat.records.isEmpty && squat.prefillSet?.weightKg == 40)   // a warm-up is better than nothing to pre-fill from
+        #expect(session.load == nil)
+        #expect(StrengthInput(sessions: [session], calendar: .current).firstLogDay == nil)
+
+        #expect(try log(80, .normal, 1).personalBest == nil)      // the first set that counts
+        #expect(session.load == 280)
+        #expect(try log(200, .warmUp, 2).personalBest == nil)     // heavier, but a warm-up
+        #expect(squat.lastSet?.weightKg == 200 && squat.prefillSet?.weightKg == 80)
+        #expect(try log(85, .failure, 3).personalBest != nil)     // the heavier warm-up doesn't stand in its way
+        #expect(squat.records.map(\.weightKg).sorted() == [80, 85])
+    }
+
     /// A routine follows its exercises when a backup's exercise joins one here by name.
     @Test func routinesRoundTripAndFollowMergedExercises() throws {
         let source = try Store.container(inMemory: true)
@@ -314,6 +397,49 @@ struct LogStoreTests {
         #expect(WeightUnit.lb.text(20) == "44.1 lb")
         #expect(abs(WeightUnit.lb.kg(WeightUnit.lb.value(12.5)) - 12.5) < 1e-9)
         #expect(WeightUnit.kg.text(12.5) == "12.5 kg")
+    }
+}
+
+/// The exercise log's models as they were before sets had a type: stored properties only. Don't edit.
+enum BeforeSetTypes {
+    @Model final class Exercise {
+        @Attribute(.unique) var id: UUID
+        var name: String
+        var kindRaw: String
+        var perArm: Bool
+        var isArchived: Bool
+        var createdAt: Date
+        @Relationship(deleteRule: .cascade, inverse: \ExerciseSet.exercise) var sets: [ExerciseSet] = []
+
+        init(name: String) {
+            self.id = UUID(); self.name = name; self.kindRaw = "weighted"
+            self.perArm = false; self.isArchived = false; self.createdAt = .now
+        }
+    }
+
+    @Model final class TrainingSession {
+        @Attribute(.unique) var id: UUID
+        var date: Date
+        var durationMinutes: Double?
+        var effort: Int?
+        @Relationship(deleteRule: .cascade, inverse: \ExerciseSet.session) var sets: [ExerciseSet] = []
+
+        init() { self.id = UUID(); self.date = .now; self.durationMinutes = 40; self.effort = 7 }
+    }
+
+    @Model final class ExerciseSet {
+        @Attribute(.unique) var id: UUID
+        var reps: Int
+        var weightKg: Double
+        var note: String
+        var createdAt: Date
+        var exercise: Exercise?
+        var session: TrainingSession?
+
+        init(reps: Int, weightKg: Double, note: String, exercise: Exercise, session: TrainingSession) {
+            self.id = UUID(); self.reps = reps; self.weightKg = weightKg; self.note = note; self.createdAt = .now
+            self.exercise = exercise; self.session = session
+        }
     }
 }
 

@@ -60,7 +60,7 @@ enum SetLogger {
         return (s, true)
     }
 
-    static func log(_ exercise: Exercise, reps: Int, weightKg: Double, note: String = "", in context: ModelContext,
+    static func log(_ exercise: Exercise, reps: Int, weightKg: Double, note: String = "", type: SetType = .normal, in context: ModelContext,
                     calendar: Calendar = .autoupdatingCurrent, now: Date = .now) throws -> Logged {
         if let problem = SetRules.check(reps: reps, weightKg: weightKg, exercise: exercise) { throw problem }
         let session = todaySession(context, calendar: calendar, now: now) ?? {
@@ -68,15 +68,14 @@ enum SetLogger {
             context.insert(s)
             return s
         }()
-        // A personal best beats every earlier set of this exercise; the very first set doesn't count as one.
+        // A personal best beats every earlier set of this exercise, warm-ups aside; the very first set doesn't count as one.
         let repsFirst = exercise.kind == .bodyweight
         let new = SetRecord(date: now, reps: reps, weightKg: weightKg)
-        let earlier = exercise.sets.map { SetRecord(date: $0.createdAt, reps: $0.reps, weightKg: $0.weightKg) }
         var best: String?
-        if let top = ProgressMath.best(earlier, repsFirst: repsFirst), ProgressMath.isBetter(new, than: top, repsFirst: repsFirst) {
+        if type.counts, let top = ProgressMath.best(exercise.records, repsFirst: repsFirst), ProgressMath.isBetter(new, than: top, repsFirst: repsFirst) {
             best = "New personal best: \(exercise.describe(new))"
         }
-        let set = ExerciseSet(reps: reps, weightKg: weightKg, note: note, createdAt: now, exercise: exercise, session: session)
+        let set = ExerciseSet(reps: reps, weightKg: weightKg, note: note, type: type, createdAt: now, exercise: exercise, session: session)
         context.insert(set)
         try context.save()
         return Logged(set: set, session: session, personalBest: best)

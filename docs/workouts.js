@@ -2,7 +2,7 @@ import * as E from "./engine.js";
 import { HISTORY_DAYS } from "./health.js";
 import { caption, card, chart, chartTable, dayText, db, describeRecord, durationText, exById, firstWeekday, formatted, h, header, health,
   kgText, longDate, num, openSheet, plural, records, refToMs, s, segmented, sessionDay, sessionLoad, setsOf, shortDate, tapCard, tile,
-  timeText, today, toUnit, unit, weightText, workouts } from "./ui.js";
+  timeText, today, toUnit, typeBadge, countsTowardLoad, unit, weightText, workouts } from "./ui.js";
 import { sessionEditor } from "./log.js";
 import { importSheet } from "./settings.js";
 import { refresh } from "./app.js";
@@ -17,7 +17,7 @@ function weeklyPoints(ex, count) {
 }
 
 function renderProgress() {
-  const used = db.exercises.filter(e => setsOf(e.id).length);
+  const used = db.exercises.filter(e => records(e.id).length);
   if (!used.length) return card(header("No progress yet", { color: "strength", glyph: "▮" }), caption("Log some sets and your progress shows up here."));
   return used.map(ex => {
     const recs = records(ex.id), top = E.best(recs, ex.kind === "bodyweight"), w = weeklyPoints(ex, 8);
@@ -40,6 +40,7 @@ function exerciseDetail(id) {
       h("span", { class: "big" }, top ? describeRecord(ex, top) : "—"), caption("Best set"))),
     h("div", { class: "grid2" }, card(h("b", { class: "big" }, String(recs.reduce((a, r) => a + r.reps, 0))), caption("Total reps")),
       card(h("b", { class: "big" }, String(recs.length)), caption("Sets logged"))),
+    recs.length < setsOf(id).length && caption("Warm-ups aren't counted on this page."),
     card(header(repsFirst ? "Weekly reps" : "Weekly volume", { color: "strength", glyph: "▮", trailing: "last 12 weeks" }),
       chart({ ...w, color: "strength", bars: true, axes: true, height: 180, dimAllButLast: true, label: `Weekly ${repsFirst ? "reps" : "volume"} for the last 12 weeks`,
               title: k => `Week of ${E.keyToDate(k).toLocaleDateString(undefined, { day: "numeric", month: "short" })}`,
@@ -272,10 +273,11 @@ function strengthDetail(id) {
       tile("Sets", String(sets.length), plural(groups.size, "exercise")),
       tile("Reps", String(sets.reduce((a, x) => a + x.reps, 0))),
       tile("Strength load", load != null ? num(load, 0) : "Not available", "minutes × effort")),
-      load == null && caption("Add duration and effort (Edit session, below) so this session counts toward training load.")),
+      !countsTowardLoad(session) ? caption("Only warm-ups were logged, and they don't count toward training load.")
+        : load == null && caption("Add duration and effort (Edit session, below) so this session counts toward training load.")),
     [...groups].map(([name, xs]) => card(header(name, { color: "strength", glyph: "🏋", trailing: plural(xs.length, "set") }),
       h("div", { class: "list" }, xs.map((x, i) => h("div", { class: "item", style: "cursor:default" },
-        h("span", { class: "grow" }, h("span", { style: "color:var(--muted)" }, `Set ${i + 1}`), x.note && h("small", null, x.note)),
+        h("span", { class: "grow" }, h("span", { style: "color:var(--muted)" }, `Set ${i + 1}`), (typeBadge(x) || x.note) && h("small", null, [typeBadge(x), x.note].filter(Boolean).join(" · "))),
         h("span", { style: "font-variant-numeric:tabular-nums" }, `${x.reps} reps · ${weightText(x)}`)))))),
     h("button", { class: "btn wide", type: "button", onclick: () => openSheet("Session", () => sessionEditor(id)) }, "Edit session"),
   ];

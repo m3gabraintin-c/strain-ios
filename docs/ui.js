@@ -66,8 +66,13 @@ export const sessionDay = s => E.dayKey(new Date(refToMs(s.date)));
 export const todaySession = () => db.sessions.find(s => sessionDay(s) === today());
 export const setsOf = exId => db.sessions.flatMap(s => s.sets).filter(x => x.exerciseID === exId);
 export const lastSetOf = exId => setsOf(exId).sort((a, b) => b.createdAt - a.createdAt)[0];
-export const records = exId => setsOf(exId).map(x => ({ date: refToMs(x.createdAt), reps: x.reps, weightKg: x.weightKg }));
-export const sessionLoad = s => (s.durationMinutes != null && s.effort != null ? s.durationMinutes * s.effort : null);
+/** What the Log screen pre-fills from: the last set that wasn't a warm-up, or the last warm-up if that's all there is. */
+export const prefillSetOf = exId => setsOf(exId).filter(x => E.setCounts(x.type)).sort((a, b) => b.createdAt - a.createdAt)[0] ?? lastSetOf(exId);
+/** Every set that counts towards progress and records, so not warm-ups. */
+export const records = exId => setsOf(exId).filter(x => E.setCounts(x.type)).map(x => ({ date: refToMs(x.createdAt), reps: x.reps, weightKg: x.weightKg }));
+/** False when every set was a warm-up, so the session adds no strength load. */
+export const countsTowardLoad = s => E.sessionCounts((s.sets ?? []).map(x => x.type));
+export const sessionLoad = s => (countsTowardLoad(s) && s.durationMinutes != null && s.effort != null ? s.durationMinutes * s.effort : null);
 export const sleepTarget = () => db.sleepTargetHours ?? 8.5;
 export const isSick = () => prefs.sickDay === today();
 
@@ -88,7 +93,7 @@ export function strengthInput() {
   for (const s of db.sessions) {
     const d = sessionDay(s), l = sessionLoad(s);
     if (l != null) loadByDay[d] = (loadByDay[d] ?? 0) + l;
-    if (s.sets.length && (first === null || d < first)) first = d;
+    if (s.sets.length && countsTowardLoad(s) && (first === null || d < first)) first = d;
   }
   return { loadByDay, firstLogDay: first };
 }
@@ -123,6 +128,9 @@ export const shortDate = ms => new Date(ms).toLocaleDateString(undefined, { day:
 export const timeText = ms => new Date(ms).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
 export const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 export const durationText = min => { const hr = Math.floor(min / 60), m = Math.round(min % 60); return hr ? `${hr} hr ${m} min` : `${m} min`; };
+export const SET_TYPE_NAME = { normal: "Normal", warmup: "Warm-up", drop: "Drop set", failure: "To failure" };
+/** "Warm-up" and so on, or null for a normal set, which needs no mark in lists. */
+export const typeBadge = set => (set.type && set.type !== "normal" ? SET_TYPE_NAME[set.type] ?? null : null);
 export function weightText(set) {
   const ex = exById(set.exerciseID);
   if (ex?.kind === "bodyweight") return set.weightKg > 0 ? `bodyweight +${kgText(set.weightKg)}` : "bodyweight";
