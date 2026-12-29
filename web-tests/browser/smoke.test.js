@@ -134,6 +134,64 @@ test("start a routine in one tap, reorder and skip for today, then end it", asyn
   assert.deepEqual(problems, []);
 });
 
+test("set types: warm-ups stay out of records and load, and travel through CSV and backup", async t => {
+  const { page, problems } = await open(t, { fn: seed, arg: { now: Date.now() } });
+  const data = () => page.evaluate(() => JSON.parse(localStorage.getItem("strain.web.data")));
+  const add = async (weight, type) => {
+    await page.fill("#weight", String(weight));
+    if (type) await page.selectOption("#set-type", type);
+    await page.click("button:has-text('+ Add set')");
+    await page.waitForFunction(w => JSON.parse(localStorage.getItem("strain.web.data")).sessions.some(s => s.sets.some(x => x.weightKg === w)), weight);
+  };
+  await page.click(`.tabs a[data-tab="log"]`);
+  await page.click(".chips .chip:has-text('Bench press')");
+  await add(300, "warmup");
+  assert.equal(await page.locator(".best-notice").count(), 0, "a warm-up is never a personal best");
+  assert.equal(await page.inputValue("#set-type"), "normal", "the menu goes back to normal");
+  await page.fill("input[type=number][max='600']", "40"); await page.keyboard.press("Tab");
+  await page.waitForSelector("text=Only warm-ups so far");
+  await page.waitForSelector("button:has-text('(warm-up)')");
+
+  await page.click(".chips .chip:has-text('Push-ups')");
+  await page.click(".chips .chip:has-text('Bench press')");
+  assert.equal(await page.inputValue("#weight"), "53", "pre-filled from the last set that wasn't a warm-up");
+  await add(100, "failure");
+  await page.waitForSelector(".best-notice:has-text('100 kg')");
+  assert.equal(await page.locator("text=Only warm-ups so far").count(), 0);
+
+  // Change it afterwards, from the session list.
+  await page.click(".list .item:has-text('To failure')");
+  await page.selectOption("#edit-type", "drop");
+  await page.click("#sheet-body button:has-text('Save')");
+  await page.waitForSelector(".list .item:has-text('Drop set')");
+
+  await page.click(`.tabs a[data-tab="workouts"]`);
+  await page.click(".segmented button:has-text('Progress')");
+  await page.click("button.card:has-text('Bench press')");
+  assert.match(await page.textContent("#sheet-body"), /100 kg × \d+Best set/);
+  assert.match(await page.textContent("#sheet-body"), /Warm-ups aren't counted on this page/);
+  await page.click("#sheet-done");
+
+  await page.click(`.tabs a[data-tab="settings"]`);
+  const save = async label => { const [d] = await Promise.all([page.waitForEvent("download"), page.click(`button:has-text('${label}')`)]); return readFile(await d.path(), "utf8"); };
+  const lines = (await save("Export sets (CSV)")).trim().split("\n");
+  assert.match(lines[0], /,effort,set_type$/);
+  assert.deepEqual(lines.slice(-2).map(l => l.split(",").at(-1)), ["warmup", "drop"]);
+  assert.match(lines[1], /,normal$/, "sets from before set types");
+
+  const backup = await save("Export full backup (JSON)");
+  assert.deepEqual(JSON.parse(backup).sessions.at(-1).sets.map(x => x.type), ["warmup", "drop"]);
+  const before = await data();
+  await page.evaluate(() => { const d = JSON.parse(localStorage.getItem("strain.web.data")); d.sessions.pop(); localStorage.setItem("strain.web.data", JSON.stringify(d)); });
+  await page.reload();
+  page.on("dialog", d => d.accept());
+  const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.click("button:has-text('Restore from backup')")]);
+  await chooser.setFiles({ name: "b.json", mimeType: "application/json", buffer: Buffer.from(backup) });
+  await page.waitForFunction(n => JSON.parse(localStorage.getItem("strain.web.data")).sessions.length === n, before.sessions.length);
+  assert.deepEqual((await data()).sessions.at(-1).sets.map(x => x.type), ["warmup", "drop"]);
+  assert.deepEqual(problems, []);
+});
+
 test("training calendar: shaded days with words, tap one for its sessions", async t => {
   const now = Date.now();
   const { page, problems } = await open(t, { fn: seed, arg: { now } });

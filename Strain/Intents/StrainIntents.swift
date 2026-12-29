@@ -39,9 +39,9 @@ struct LogSetIntent: AppIntent {
         return .result(value: text, dialog: "\(text)")
     }
 
-    /// Typed weight in the chosen unit, or the last set's weight (as the Log screen pre-fills), or 0.
+    /// Typed weight in the chosen unit, or the last weight that wasn't a warm-up (as the Log screen pre-fills), or 0.
     static func weightKg(_ typed: Double?, for exercise: Exercise, unit: WeightUnit = .current) -> Double {
-        typed.map(unit.kg) ?? exercise.lastSet?.weightKg ?? 0
+        typed.map(unit.kg) ?? exercise.prefillSet?.weightKg ?? 0
     }
 
     /// "Logged Bicep curls: 10 reps, 12.5 kg per arm. New personal best!"

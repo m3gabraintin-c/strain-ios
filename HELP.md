@@ -120,13 +120,15 @@ Log is where you record strength sets.
 
 With a routine running, the card shows how many of its exercises you've done today, a **Next:** button for the next one not yet done, and **⇅ Reorder or skip for today**. That opens a sheet named after the routine where you can move exercises up or down, **Skip** one for today, add a skipped one back, or **End routine**. These changes are for today only; the saved routine stays as it is.
 
-**Logging a set.** Set **Reps** and **Weight** (called **Added weight** for bodyweight exercises, **Weight per arm** for per-arm ones) with the − and + buttons or by typing, add an optional **Note**, and tap **+ Add set**. **↺ Repeat** logs the same reps and weight as your last set of that exercise in one tap. Reps go from 0 to 1,000 and weight from 0 to 1,000 kg.
+**Logging a set.** Set **Reps** and **Weight** (called **Added weight** for bodyweight exercises, **Weight per arm** for per-arm ones) with the − and + buttons or by typing, pick a **Set type**, add an optional **Note**, and tap **+ Add set**. **↺ Repeat** logs the same reps, weight and type as your last set of that exercise in one tap. Reps go from 0 to 1,000 and weight from 0 to 1,000 kg.
+
+**Set types.** A set is **Normal**, **Warm-up**, **Drop set** or **To failure**. The menu goes back to Normal after each set. Warm-ups stay in your log but don't count towards progress, personal bests, the estimated one-rep max or a routine's "done today", and a session with nothing but warm-ups adds no strength load. The boxes pre-fill from your last set that wasn't a warm-up. The other types count like normal sets.
 
 If the set beats every earlier set of that exercise, a "🏆 New personal best" line appears for a few seconds. Weighted exercises rank by weight, then reps; bodyweight exercises by reps, then added weight. Your very first set of an exercise doesn't count as a personal best.
 
 **Rest timer.** Choose Off, 30 s, 1 min, 1 min 30 s, 2 min or 3 min. After each set a countdown appears with **+15 s** and **Skip**. It only runs while the page is open, and the phone vibrates (where the browser allows it) when the rest is over.
 
-**Today's session.** The sets you've logged today, with **Duration (min)** and **Effort (1–10)**. Fill in both and the session counts toward strength load ("Strength load 270 (minutes × effort)."). Tap a set to change its reps, weight or note, or delete it.
+**Today's session.** The sets you've logged today, with **Duration (min)** and **Effort (1–10)**. Fill in both and the session counts toward strength load ("Strength load 270 (minutes × effort)."). Tap a set to change its reps, weight, type or note, or delete it.
 
 **Past sessions.** Opens the **Past sessions** sheet.
 
@@ -248,7 +250,7 @@ A month view where each day with training is shaded by its hardest session's eff
 
 One card per exercise you've logged, with the last eight weeks and your best set. Tap one for its detail sheet (titled with the exercise's name):
 
-- **Best set**, **Total reps** and **Sets logged**.
+- **Best set**, **Total reps** and **Sets logged**. Warm-ups aren't counted anywhere on this page.
 - **Weekly volume** for weighted exercises (reps × weight) or **Weekly reps** for bodyweight ones, over the last 12 weeks.
 - **Estimated one-rep max** for weighted exercises: the most you could likely lift once, worked out from sets of 1 to 12 reps as weight × (1 + reps ÷ 30). The app calls it an estimate, not a target, and says not to test it without a spotter.
 - **Personal bests**: every set that beat all earlier ones, newest first.
@@ -370,7 +372,7 @@ Everything lives in this browser, so a backup file is the only copy outside it.
 
 A backup from the web page restores in the iPhone app (Settings → Restore from backup), and an iPhone app backup restores here. The iPhone app ignores the web page's Apple Health import and typed health numbers.
 
-**Other exports.** **Export sets (CSV)** gives one row per set for a spreadsheet. **Export food log (CSV)** gives one row per food: date, meal, food, grams, kcal, protein, carbs, fat and mL (drinks fill in mL instead of grams). Energy is always in kcal, and anything you didn't enter is left empty. **Export sleep nights (CSV)** and **Export Apple Health workouts (CSV)** export those parts of your import.
+**Other exports.** **Export sets (CSV)** gives one row per set for a spreadsheet, with its type (`normal`, `warmup`, `drop` or `failure`) in the last column. **Export food log (CSV)** gives one row per food: date, meal, food, grams, kcal, protein, carbs, fat and mL (drinks fill in mL instead of grams). Energy is always in kcal, and anything you didn't enter is left empty. **Export sleep nights (CSV)** and **Export Apple Health workouts (CSV)** export those parts of your import.
 
 ---
 

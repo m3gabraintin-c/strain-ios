@@ -1,4 +1,5 @@
 import Foundation
+import StrainCore
 import SwiftData
 
 enum ExerciseKind: String, Codable, CaseIterable, Identifiable {
@@ -33,6 +34,22 @@ final class Exercise {
     }
 
     var lastSet: ExerciseSet? { sets.max { $0.createdAt < $1.createdAt } }
+
+    /// What the Log screen and Siri pre-fill from: the last set that wasn't a warm-up, or the last warm-up if that's all there is.
+    var prefillSet: ExerciseSet? { sets.filter(\.type.counts).max { $0.createdAt < $1.createdAt } ?? lastSet }
+}
+
+extension SetType {
+    var label: String {
+        switch self {
+        case .normal: "Normal"
+        case .warmUp: "Warm-up"
+        case .dropSet: "Drop set"
+        case .failure: "To failure"
+        }
+    }
+    /// The label, or nil for a normal set, which needs no mark in lists.
+    var badge: String? { self == .normal ? nil : label }
 }
 
 /// One training day. Duration and effort stay nil until entered, so no load is invented.
@@ -51,9 +68,12 @@ final class TrainingSession {
         self.effort = effort
     }
 
-    /// minutes x effort, or nil until both are entered.
+    /// False when every set was a warm-up, so the session adds no strength load.
+    var countsTowardLoad: Bool { SetType.sessionCounts(sets.map(\.type)) }
+
+    /// minutes x effort, or nil until both are entered or while there are only warm-ups.
     var load: Double? {
-        guard let m = durationMinutes, let e = effort else { return nil }
+        guard let m = durationMinutes, let e = effort, countsTowardLoad else { return nil }
         return m * Double(e)
     }
 }
@@ -66,18 +86,26 @@ final class ExerciseSet {
     var weightKg: Double
     var note: String
     var createdAt: Date
+    /// A `SetType`. Optional so SwiftData can add it to an existing log by itself: sets from before types have nil, meaning normal.
+    var typeRaw: String?
     var exercise: Exercise?
     var session: TrainingSession?
 
-    init(id: UUID = UUID(), reps: Int, weightKg: Double, note: String = "", createdAt: Date = .now,
+    init(id: UUID = UUID(), reps: Int, weightKg: Double, note: String = "", type: SetType = .normal, createdAt: Date = .now,
          exercise: Exercise?, session: TrainingSession?) {
         self.id = id
         self.reps = reps
         self.weightKg = weightKg
         self.note = note
+        self.typeRaw = type.rawValue
         self.createdAt = createdAt
         self.exercise = exercise
         self.session = session
+    }
+
+    var type: SetType {
+        get { typeRaw.flatMap(SetType.init(rawValue:)) ?? .normal }
+        set { typeRaw = newValue.rawValue }
     }
 
     var weightText: String {
@@ -90,13 +118,13 @@ final class ExerciseSet {
 
     /// Deletes at once and offers Undo, which puts the same set back.
     @MainActor func deleteWithUndo(_ context: ModelContext, _ center: UndoCenter) {
-        let (id, reps, kg, note, created, ex, session) = (id, reps, weightKg, note, createdAt, exercise, session)
+        let (id, reps, kg, note, type, created, ex, session) = (id, reps, weightKg, note, type, createdAt, exercise, session)
         context.delete(self)
         try? context.save()
         center.offer("Deleted \(ex?.name ?? "set"), \(reps) reps") {
             // The exercise or session may have been deleted since; then there's nothing to put it back into.
             guard ex?.modelContext != nil, session?.modelContext != nil else { return }
-            context.insert(ExerciseSet(id: id, reps: reps, weightKg: kg, note: note, createdAt: created, exercise: ex, session: session))
+            context.insert(ExerciseSet(id: id, reps: reps, weightKg: kg, note: note, type: type, createdAt: created, exercise: ex, session: session))
             try? context.save()
         }
     }
@@ -160,7 +188,7 @@ extension StrengthInput {
         for s in sessions {
             if let load = s.load { byDay[calendar.startOfDay(for: s.date), default: 0] += load }
         }
-        let first = sessions.filter { !$0.sets.isEmpty }.map(\.date).min().map(calendar.startOfDay)
+        let first = sessions.filter { !$0.sets.isEmpty && $0.countsTowardLoad }.map(\.date).min().map(calendar.startOfDay)
         var feel: [Date: Double] = [:], sleep: [Date: Double] = [:]
         for c in checkIns {
             guard let d = calendar.date(fromKey: c.day) else { continue }

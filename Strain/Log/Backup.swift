@@ -11,6 +11,8 @@ struct Backup: Codable, Equatable {
     }
     struct SetDTO: Codable, Equatable {
         var id: UUID, exerciseID: UUID, reps: Int, weightKg: Double, note: String, createdAt: Date
+        /// A `SetType`. Missing in backups from before set types.
+        var type: String? = nil
     }
     struct SessionDTO: Codable, Equatable {
         var id: UUID, date: Date, durationMinutes: Double?, effort: Int?, sets: [SetDTO]
@@ -53,7 +55,7 @@ struct Backup: Codable, Equatable {
                            sets: s.sets.sorted { $0.createdAt < $1.createdAt }.compactMap { set in
                                guard let ex = set.exercise else { return nil }
                                return SetDTO(id: set.id, exerciseID: ex.id, reps: set.reps, weightKg: set.weightKg,
-                                             note: set.note, createdAt: set.createdAt)
+                                             note: set.note, createdAt: set.createdAt, type: set.type.rawValue)
                            })
             },
             checkIns: checkIns.map {
@@ -147,6 +149,8 @@ struct Backup: Codable, Equatable {
                 set.reps = d.reps
                 set.weightKg = d.weightKg
                 set.note = d.note
+                // An older backup doesn't say, so it leaves the type alone.
+                if let type = d.type.flatMap(SetType.init(rawValue:)) { set.type = type }
                 set.createdAt = d.createdAt
                 set.exercise = remap[d.exerciseID]
                 set.session = session
@@ -188,7 +192,7 @@ struct Backup: Codable, Equatable {
         func field(_ s: String) -> String {
             s.contains(where: { ",\"\n\r".contains($0) }) ? "\"" + s.replacingOccurrences(of: "\"", with: "\"\"") + "\"" : s
         }
-        var lines = ["session_date,session_id,exercise,type,per_arm,reps,weight_kg,note,set_time,session_minutes,effort"]
+        var lines = ["session_date,session_id,exercise,type,per_arm,reps,weight_kg,note,set_time,session_minutes,effort,set_type"]
         for s in sets {
             let session = s.session
             lines.append([
@@ -203,6 +207,7 @@ struct Backup: Codable, Equatable {
                 iso.string(from: s.createdAt),
                 session?.durationMinutes.map { String($0) } ?? "",
                 session?.effort.map(String.init) ?? "",
+                s.type.rawValue,
             ].joined(separator: ","))
         }
         return lines.joined(separator: "\n") + "\n"

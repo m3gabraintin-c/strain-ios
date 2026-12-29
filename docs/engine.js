@@ -165,6 +165,14 @@ export function assess({ today, days, firstLogDay = null, sick = false, sleepTar
   return result("recommendation", { advice, recovery, components, reasons: reasons(components, load, sleepTarget), notes });
 }
 
+// ---------- set types (SetType.swift) ----------
+
+export const SET_TYPES = ["normal", "warmup", "drop", "failure"];   // a set without a type is normal
+/** Warm-ups stay in the log but don't count towards progress, records or load. */
+export const setCounts = type => type !== "warmup";
+/** A session of nothing but warm-ups has no strength load; one with no sets still counts. */
+export const sessionCounts = types => !types.length || types.some(setCounts);
+
 // ---------- progress ----------
 // A set record is { date (ms), reps, weightKg }.
 
