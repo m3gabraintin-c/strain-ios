@@ -30,6 +30,15 @@ final class MainFlowTests: XCTestCase {
         XCTAssertFalse(app.navigationBars["Welcome to Strain"].exists)
     }
 
+    /// Text that isn't looked up in the string catalog would show without marks.
+    func testRecommendationHasNoHardCodedEnglish() {
+        launch(pseudoLanguage: true)
+        let card = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Recommendation: '")).firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 20))
+        XCTAssertTrue(card.label.contains("[#"), "The pseudo-language is off: \(card.label)")
+        XCTAssertNil(unmarked(card.label).rangeOfCharacter(from: .letters), card.label)
+    }
+
     func testDailyCheckIn() {
         launch()
         let card = button(startingWith: "How do you feel?")
@@ -181,9 +190,19 @@ final class MainFlowTests: XCTestCase {
 
     // MARK: - Helpers
 
-    private func launch(welcome: Bool = false) {
+    /// What's left of `label` outside the system's "[# #]" marks, which it puts around every string it looks up.
+    private func unmarked(_ label: String) -> String {
+        var rest = label
+        while let end = rest.range(of: "#]"), let start = rest.range(of: "[#", options: .backwards, range: rest.startIndex..<end.lowerBound) {
+            rest.removeSubrange(start.lowerBound..<end.upperBound)
+        }
+        return rest
+    }
+
+    private func launch(welcome: Bool = false, pseudoLanguage: Bool = false) {
         app.launchArguments = ["--ui-testing", "-AppleLanguages", "(en)", "-AppleLocale", "en_AU"]
         if welcome { app.launchArguments.append("--show-welcome") }
+        if pseudoLanguage { app.launchArguments += ["-NSSurroundLocalizedStrings", "YES"] }   // Xcode's bounded string pseudo-language
         app.launch()
     }
 

@@ -88,7 +88,7 @@ struct TodayView: View {
     private var widgetSnapshot: TodayWidgetSnapshot? {
         guard let snapshot else { return nil }
         return TodayWidgetSnapshot(assessment: assess(snapshot), day: calendar.dayKey(),
-                                   isSample: snapshot.isSample)
+                                   isSample: snapshot.isSample, translate: \.localized)
     }
 
     private func open<Label: View>(_ d: TodayDetail, @ViewBuilder _ label: () -> Label) -> some View {
@@ -155,12 +155,12 @@ struct RecommendationCard: View {
                 Text("To get advice today, do the check-in below and add last night's sleep. With an Apple Watch, heart measures join after 14 days (\(days) so far).")
                     .font(.subheadline).foregroundStyle(.secondary)
             }
-            ForEach(assessment.reasons, id: \.self) { reason in
-                Label(reason, systemImage: "arrow.turn.down.right")
+            ForEach(assessment.reasonTexts, id: \.self) { reason in
+                Label(reason.localized, systemImage: "arrow.turn.down.right")
                     .font(.subheadline)
             }
-            ForEach(assessment.notes, id: \.self) { note in
-                Label(note, systemImage: "info.circle")
+            ForEach(assessment.noteTexts, id: \.self) { note in
+                Label(note.localized, systemImage: "info.circle")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
@@ -182,17 +182,17 @@ struct RecommendationCard: View {
         case .recommendation(let advice):
             let color = advice == .rest ? Theme.rest : assessment.recovery.map(Theme.band) ?? advice.tint
             Ring(progress: assessment.recovery.map { $0 / 100 } ?? 1, color: color, lineWidth: 18) {
-                centerText(symbol: advice.symbol, title: advice.rawValue, color: advice.tint,
-                           detail: assessment.recovery.map { "Recovery \(Int($0.rounded()))" })
+                centerText(symbol: advice.symbol, title: advice.text.localized, color: advice.tint,
+                           detail: assessment.recovery.map { String(localized: "Recovery \(Int($0.rounded()))") })
             }
         case .buildingBaseline(let days):
             Ring(progress: Double(days) / 14, color: Theme.sleep, lineWidth: 18) {
-                centerText(symbol: "hourglass", title: "Building your baseline", color: Theme.sleep,
-                           detail: "\(days)/14 days")
+                centerText(symbol: "hourglass", title: CallText("status.buildingBaseline").localized, color: Theme.sleep,
+                           detail: String(localized: "\(days)/14 days"))
             }
         case .notEnoughData:
             Ring(progress: nil, color: .secondary, lineWidth: 18) {
-                centerText(symbol: "questionmark.circle", title: "Not enough data today", color: .secondary, detail: nil)
+                centerText(symbol: "questionmark.circle", title: CallText("status.notEnoughData").localized, color: .secondary, detail: nil)
             }
         }
     }
@@ -211,9 +211,13 @@ struct RecommendationCard: View {
     private var accessibilityText: String {
         switch assessment.status {
         case .recommendation(let advice):
-            "Recommendation: \(advice.rawValue)" + (assessment.recovery.map { ". Recovery \(Int($0.rounded())) out of 100" } ?? "")
-        case .buildingBaseline(let days): "Building your baseline (\(days)/14 days)"
-        case .notEnoughData: "Not enough data today"
+            if let r = assessment.recovery {
+                String(localized: "Recommendation: \(advice.text.localized). Recovery \(Int(r.rounded())) out of 100")
+            } else {
+                String(localized: "Recommendation: \(advice.text.localized)")
+            }
+        case .buildingBaseline(let days): String(localized: "Building your baseline (\(days)/14 days)")
+        case .notEnoughData: CallText("status.notEnoughData").localized
         }
     }
 }
@@ -304,8 +308,8 @@ struct ComponentRings: View {
                     }
                     .frame(maxWidth: .infinity)
                     .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(c.map { "\(kind.rawValue): \(scoreWord($0.score)), \(Int($0.score.rounded())) out of 100" }
-                                        ?? "\(kind.rawValue): no data today")
+                    .accessibilityLabel(c.map { "\(kind.text.localized): \(scoreWord($0.score)), \(Int($0.score.rounded())) out of 100" }
+                                        ?? "\(kind.text.localized): no data today")
                 }
             }
         }

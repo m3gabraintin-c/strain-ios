@@ -478,3 +478,17 @@ struct RoutineSessionTests {
         #expect(routine.exerciseIDs == [squat.id, old.id, row.id, dips.id])
     }
 }
+
+/// The recommendation text the app shows, looked up in Localizable.xcstrings.
+struct CallTextTests {
+    @Test func catalogHasStrainCoresEnglishForEveryKey() {
+        for (key, english) in CallText.english {
+            #expect(Bundle.main.localizedString(forKey: key, value: "missing", table: nil) == english)
+        }
+    }
+
+    @Test func localizedFillsArguments() {
+        let slept = CallText("reason.sleep", .number("6.9"), .number("81"), .number("8.5"))
+        #expect(slept.localized == "You slept 6.9 h, 81% of your 8.5 h target.")
+    }
+}

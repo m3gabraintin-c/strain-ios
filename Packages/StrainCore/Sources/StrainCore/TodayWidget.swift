@@ -24,7 +24,9 @@ public struct TodayWidgetSnapshot: Codable, Equatable, Sendable {
         self.reason = reason; self.recovery = recovery; self.isSample = isSample
     }
 
-    public init(assessment a: Assessment, day: String, isSample: Bool = false) {
+    /// The widget shows this text as it is, so the app passes `translate` to look it up in its string catalog.
+    public init(assessment a: Assessment, day: String, isSample: Bool = false,
+                translate: (CallText) -> String = { $0.english }) {
         let recovery = a.recovery.map { Int($0.rounded()) }
         switch a.status {
         case .recommendation(let advice):
@@ -34,15 +36,15 @@ public struct TodayWidgetSnapshot: Codable, Equatable, Sendable {
             case .doLess: .doLess
             case .rest: .rest
             }
-            self.init(day: day, call: call, title: advice.rawValue, reason: a.reasons.first,
+            self.init(day: day, call: call, title: translate(advice.text), reason: a.reasonTexts.first.map(translate),
                       recovery: recovery, isSample: isSample)
         case .buildingBaseline(let days):
-            self.init(day: day, call: .buildingBaseline, title: "Building your baseline",
-                      reason: "Do today's check-in and add last night's sleep. \(days) of 14 days so far.",
+            self.init(day: day, call: .buildingBaseline, title: translate(CallText("status.buildingBaseline")),
+                      reason: translate(CallText("widget.buildingBaseline.hint", .number("\(days)"))),
                       recovery: nil, isSample: isSample)
         case .notEnoughData:
-            self.init(day: day, call: .notEnoughData, title: "Not enough data",
-                      reason: a.notes.first ?? "Do today's check-in in Strain.", recovery: nil, isSample: isSample)
+            self.init(day: day, call: .notEnoughData, title: translate(CallText("widget.notEnoughData")),
+                      reason: translate(a.noteTexts.first ?? CallText("widget.notEnoughData.hint")), recovery: nil, isSample: isSample)
         }
     }
 
