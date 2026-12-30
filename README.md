@@ -137,14 +137,14 @@ Rules that protect your log:
 | `Strain/Log` | SwiftData models (including the daily `CheckIn`), logging screen, set rules and logging shared with Siri (`SetLogging.swift`), backup, restore and CSV export. |
 | `Strain/Intents` | Siri and Shortcuts actions (App Intents): Log a set, Start a session, Get today's call. |
 | `Strain/Shared` | Design system, detail screens, units (`Units.swift`), undo (`Undo.swift`), first-run welcome (`WelcomeView.swift`). |
-| `Strain/Localizable.xcstrings` | String catalog. Xcode fills it with the app's text when you build, ready for translations. The recommendation sentences come from StrainCore and are English only for now. |
+| `Strain/Localizable.xcstrings` | String catalog. Xcode fills it with the app's text when you build, ready for translations. The recommendation sentences are in it under keys such as `reason.sleep`, matching `CallText.swift` in StrainCore and `docs/messages.js` (a web test compares the three). Only English is included for now. |
 | `Strain/Food` | The Food tab: models (`FoodModels.swift`), screens, add and scan sheets, backup (`FoodBackup.swift`) and the food database `Foods.json`. |
 | `Strain/Week` | The optional Sunday summary notification and the This week screen. The counting is `WeeklySummary.swift` in StrainCore. |
 | `Strain/Today`, `Workouts`, `Progress`, `Trends`, `Settings` | The screens. The Workouts tab shows Apple Health workouts and logged sessions, with Progress as its second view. |
 | `StrainTests` | App tests: persistence, opening a store from before check-ins, backup round-trip with check-ins, no duplicates on restore, units. |
 | `StrainUITests` | UI tests that drive the app in the simulator: welcome, check-in, logging sets, undoing a delete, backup and restore, adding a food and copying a meal. |
 | `Config` | `Base.xcconfig` (shared), `Local.example.xcconfig` (template), `Strain.entitlements` (HealthKit), `Info.plist` (the `strain://` link the web version uses). |
-| `docs` | The web version served by GitHub Pages: `app.js` (screens), `engine.js` (StrainCore in JavaScript), `health.js` (Health export import), `sw.js` and `manifest.webmanifest` (home-screen install and offline). |
+| `docs` | The web version served by GitHub Pages: `app.js` (screens), `engine.js` (StrainCore in JavaScript), `messages.js` (the recommendation sentences), `health.js` (Health export import), `sw.js` and `manifest.webmanifest` (home-screen install and offline). |
 | `scripts`, `.githooks` | `install-on-phone.sh` reinstalls the app over Wi-Fi; `build-foods.py` rebuilds `docs/foods.json` and `Strain/Food/Foods.json` from the FSANZ spreadsheets saved in `.tmp/fsanz` (`python3 -I scripts/build-foods.py`, standard library only); the `post-commit` hook runs it after app changes. |
 | `web-tests` | Node tests for the web version. `browser/` drives the page in Chromium: every tab, every sheet, and a backup saved and restored in a fresh browser. `bench-health.mjs` times the Health import on a made-up 1 GB export (`node web-tests/bench-health.mjs`, or add `--browser --slow=4` for Chromium at a quarter speed). `golden/` is a Swift tool that runs StrainCore on generated synthetic cases so the JavaScript port can be compared with it. CI regenerates it on macOS and fails if `web-tests/golden.json` is out of date. |
 

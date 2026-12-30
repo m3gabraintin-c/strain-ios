@@ -32,7 +32,7 @@ Cloud sessions have Node and Playwright's Chromium but no Swift toolchain (downl
 - **`nil` means no data, never zero.** Missing active energy is skipped; a day without a strength session counts as load 0. Keep that distinction.
 - **No network code, analytics or third-party packages**, in the app or on the web page (its CSP blocks other hosts). `web-tests/no-network*.test.js` enforce this; a new link in the app goes in `ALLOWED_URLS` and README.md. Health data is read-only.
 - **Fixtures are made up.** Never commit real health data, backups, CSVs, screenshots with real data, or `Config/Local.xcconfig` (Team ID and bundle ID).
-- **User-facing text is plain words**: "42% more than usual", not z-scores or "SD". Recommendation sentences are English only and live in StrainCore.
+- **User-facing text is plain words**: "42% more than usual", not z-scores or "SD". Recommendation sentences are keys with arguments: a new or changed one goes in `CallText.swift` (StrainCore), `docs/messages.js` and `Strain/Localizable.xcstrings`, and the app shows it with `.localized` (`web-tests/messages.test.js` compares them).
 - Tests use Swift Testing (`@Test`, `#expect`) with a UTC calendar, and `node:test` run with `TZ=UTC`.
 - User-visible changes get a line under `## Unreleased` in CHANGELOG.md, and README.md when a feature is added.
 

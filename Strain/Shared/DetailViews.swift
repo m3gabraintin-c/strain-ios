@@ -232,7 +232,7 @@ struct RecoveryDetailView: View {
                 }
                 .frame(width: 70, height: 70)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(kind.rawValue).font(.headline)
+                    Text(kind.text.localized).font(.headline)
                     Caption(kind == .feel ? "From your daily check-in" : "Weight \(Int(kind.weight * 100))% of recovery")
                     if let c {
                         Text(rawLine(kind, c)).font(.subheadline)

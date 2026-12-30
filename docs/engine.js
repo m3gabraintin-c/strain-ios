@@ -4,15 +4,15 @@
 // Days are local calendar days written "YYYY-MM-DD"; `days` maps such keys to DayMetrics objects:
 // { hrvMs, restingHR, sleepHours, activeEnergyKcal, strengthLoad, heartRate, feel, sleepNight }, null/undefined = no data.
 // sleepNight: { start, end, hours: { deep, rem, core, unspecified, awake } } from sleepNightsByWakeDay.
+import { message, messageText } from "./messages.js";
 
 export const BASELINE_DAYS = 28, MIN_BASELINE_DAYS = 14, MIN_LOG_HISTORY_DAYS = 14;
 export const KINDS = ["hrv", "restingHR", "sleep", "feel"];
 export const WEIGHT = { hrv: 0.4, restingHR: 0.3, sleep: 0.3, feel: 0.3 };
-export const KIND_NAME = { hrv: "Heart rate variability", restingHR: "Resting heart rate", sleep: "Sleep", feel: "How you feel" };
-const lowerFirst = t => t[0].toLowerCase() + t.slice(1);
+export const KIND_NAME = Object.fromEntries(KINDS.map(k => [k, messageText(message(`measure.${k}`))]));
 /** Check-in answers, each 1-5, as a 0-100 score. Soreness counts against you. */
 export const feelScore = (sleepQuality, energy, soreness) => clamp(((sleepQuality - 1) + (energy - 1) + (5 - soreness)) / 12 * 100);
-export const ADVICE = { doMore: "Do more", keepSteady: "Keep it steady", doLess: "Do less", rest: "Rest today" };
+export const ADVICE = Object.fromEntries(["doMore", "keepSteady", "doLess", "rest"].map(k => [k, messageText(message(`advice.${k}`))]));
 
 // ---------- days ----------
 
@@ -85,44 +85,46 @@ function zScored(kind, value, base, inverted) {
 
 function describe(c, sleepTarget) {
   if (c.kind === "sleep")
-    return `You slept ${fmt(c.value, 1)} h, ${fmt(c.value / sleepTarget * 100, 0)}% of your ${fmt(sleepTarget, 1)} h target.`
-      + (c.sleepQuality != null ? ` Sleep quality ${fmt(c.sleepQuality, 0)} of 100.` : "");
+    return message(c.sleepQuality != null ? "reason.sleepQuality" : "reason.sleep", fmt(c.value, 1), fmt(c.value / sleepTarget * 100, 0),
+                   fmt(sleepTarget, 1), ...(c.sleepQuality != null ? [fmt(c.sleepQuality, 0)] : []));
   if (c.kind === "feel") {
     const word = c.score >= 80 ? "great" : c.score >= 60 ? "good" : c.score >= 40 ? "okay" : c.score >= 20 ? "tired" : "rough";
-    return `Your check-in says you feel ${word} today.`;
+    return message(`reason.feel.${word}`);
   }
-  const unit = c.kind === "hrv" ? "ms" : "bpm";
   const m = c.baselineMean ?? 0, sd = c.baselineSD ?? 0;
-  const now = `${KIND_NAME[c.kind]} is ${fmt(c.value, 0)} ${unit}`;
-  if (!(sd > 0)) return `${now}; your usual is ${fmt(m, 0)} ${unit}.`;
+  const say = variant => message(`reason.${c.kind}.${variant}`, fmt(c.value, 0), fmt(m, 0));
+  if (!(sd > 0)) return say("noSpread");
   const z = Math.abs(c.value - m) / sd;
-  if (z < 0.5) return `${now}, close to your usual ${fmt(m, 0)} ${unit}.`;
-  const degree = z < 1 ? "a little" : z < 2 ? "clearly" : "far";
-  return `${now}, ${degree} ${c.value > m ? "higher" : "lower"} than your usual ${fmt(m, 0)} ${unit}.`;
+  if (z < 0.5) return say("usual");
+  const degree = z < 1 ? "little" : z < 2 ? "clearly" : "far";
+  return say(`${degree}.${c.value > m ? "higher" : "lower"}`);
 }
 
 function reasons(components, load, sleepTarget) {
   const candidates = components.map(c => ({ impact: WEIGHT[c.kind] * Math.abs(c.score - 50), text: describe(c, sleepTarget) }));
   const ratio = loadRatio(load);
   if (ratio !== null) {
-    const what = ratio === load.activityRatio ? "activity" : "strength training";
+    const what = ratio === load.activityRatio ? "activity" : "strength";
     const impact = ratio > 1.5 ? 1000 : ratio > 1.3 ? 500 : Math.abs(ratio - 1) * 50;
     const pct = (ratio - 1) * 100;
-    const amount = Math.abs(pct) < 5 ? "about the same as usual" : `${fmt(Math.abs(pct), 0)}% ${pct > 0 ? "more" : "less"} than usual`;
-    candidates.push({ impact, text: `Your ${what} over the last 7 days was ${amount}.` });
+    const text = Math.abs(pct) < 5 ? message(`reason.load.${what}.same`)
+      : message(`reason.load.${what}.${pct > 0 ? "more" : "less"}`, fmt(Math.abs(pct), 0));
+    candidates.push({ impact, text });
   }
   return candidates.sort((a, b) => b.impact - a.impact).slice(0, 2).map(c => c.text);
 }
 
 /**
  * Returns { status: "recommendation" | "buildingBaseline" | "notEnoughData", advice, baselineDays,
- *           recovery, components, load, reasons, notes }.
+ *           recovery, components, load, reasonTexts, noteTexts, reasons, notes }.
+ * reasonTexts and noteTexts are messages (messages.js); reasons and notes are the same in English.
  */
 export function assess({ today, days, firstLogDay = null, sick = false, sleepTarget = 8.5 }) {
   const load = loadResult(today, days, firstLogDay);
-  const result = (status, extra) => ({ status, advice: null, baselineDays: null, recovery: null, components: [],
-                                       load, reasons: [], notes: [], ...extra });
-  if (sick) return result("recommendation", { advice: "rest", reasons: ["You marked yourself sick, sore or injured."] });
+  const result = (status, { reasonTexts = [], noteTexts = [], ...extra }) => ({
+    status, advice: null, baselineDays: null, recovery: null, components: [], load, ...extra,
+    reasonTexts, noteTexts, reasons: reasonTexts.map(m => messageText(m)), notes: noteTexts.map(m => messageText(m)) });
+  if (sick) return result("recommendation", { advice: "rest", reasonTexts: [message("reason.sick")] });
 
   const baseline = [];
   for (let i = 1; i <= BASELINE_DAYS; i++) { const m = days[shiftKey(today, -i)]; if (m) baseline.push(m); }
@@ -141,28 +143,28 @@ export function assess({ today, days, firstLogDay = null, sick = false, sleepTar
                       score: q ?? clamp(t.sleepHours / sleepTarget * 100), sleepQuality: q });
   }
   if (has(t?.feel)) components.push({ kind: "feel", value: t.feel, baselineMean: null, baselineSD: null, score: clamp(t.feel) });
-  const missing = ["hrv", "restingHR", "sleep"].filter(k => !components.some(c => c.kind === k)).map(k => lowerFirst(KIND_NAME[k]));
+  const missing = ["hrv", "restingHR", "sleep"].filter(k => !components.some(c => c.kind === k)).map(k => message(`measure.inline.${k}`));
 
   if (components.length < 2) {
     if (!ready) return result("buildingBaseline", { baselineDays: usable });
-    return result("notEnoughData", { components, notes: ["Missing today: " + missing.join(", ") + ". Add a check-in, or wear your watch tonight."] });
+    return result("notEnoughData", { components, noteTexts: [message("note.missing", { list: missing, separator: "list.comma" })] });
   }
 
   const totalWeight = components.reduce((a, c) => a + WEIGHT[c.kind], 0);
   const recovery = components.reduce((a, c) => a + c.score * WEIGHT[c.kind], 0) / totalWeight;
 
   let advice = recovery >= 67 ? "doMore" : recovery >= 34 ? "keepSteady" : "doLess";
-  const notes = [];
+  const noteTexts = [];
   const ratio = loadRatio(load);
   if (ratio !== null) {
     if (ratio > 1.5) advice = "doLess"; else if (ratio > 1.3) advice = easier(advice);
   } else {
-    notes.push("No training history yet, so this is based on recovery only.");
+    noteTexts.push(message("note.noHistory"));
   }
   if (!ready) {
-    if (usable > 0) notes.push(`Heart rate variability and resting heart rate count once there are 14 days of watch data (${usable}/14).`);
-  } else if (missing.length) notes.push(`No ${missing.join(" or ")} today, so the other measures count more.`);
-  return result("recommendation", { advice, recovery, components, reasons: reasons(components, load, sleepTarget), notes });
+    if (usable > 0) noteTexts.push(message("note.baseline", String(usable)));
+  } else if (missing.length) noteTexts.push(message("note.absent", { list: missing, separator: "list.or" }));
+  return result("recommendation", { advice, recovery, components, reasonTexts: reasons(components, load, sleepTarget), noteTexts });
 }
 
 // ---------- set types (SetType.swift) ----------

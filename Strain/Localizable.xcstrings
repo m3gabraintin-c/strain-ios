@@ -1,6 +1,630 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "advice.doLess" : {
+      "comment" : "Today's advice, the big title on Today, the widget and Siri.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Do less"
+          }
+        }
+      }
+    },
+    "advice.doMore" : {
+      "comment" : "Today's advice, the big title on Today, the widget and Siri.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Do more"
+          }
+        }
+      }
+    },
+    "advice.keepSteady" : {
+      "comment" : "Today's advice, the big title on Today, the widget and Siri.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keep it steady"
+          }
+        }
+      }
+    },
+    "advice.rest" : {
+      "comment" : "Today's advice, the big title on Today, the widget and Siri.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rest today"
+          }
+        }
+      }
+    },
+    "list.comma" : {
+      "comment" : "Goes between the names in note.missing.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : ", "
+          }
+        }
+      }
+    },
+    "list.or" : {
+      "comment" : "Goes between the names in note.absent. Keep the spaces.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : " or "
+          }
+        }
+      }
+    },
+    "measure.feel" : {
+      "comment" : "Name of a recovery part, on its own.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "How you feel"
+          }
+        }
+      }
+    },
+    "measure.hrv" : {
+      "comment" : "Name of a recovery part, on its own.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heart rate variability"
+          }
+        }
+      }
+    },
+    "measure.inline.hrv" : {
+      "comment" : "Name of a recovery part, inside a list in note.missing or note.absent.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "heart rate variability"
+          }
+        }
+      }
+    },
+    "measure.inline.restingHR" : {
+      "comment" : "Name of a recovery part, inside a list in note.missing or note.absent.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "resting heart rate"
+          }
+        }
+      }
+    },
+    "measure.inline.sleep" : {
+      "comment" : "Name of a recovery part, inside a list in note.missing or note.absent.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "sleep"
+          }
+        }
+      }
+    },
+    "measure.restingHR" : {
+      "comment" : "Name of a recovery part, on its own.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Resting heart rate"
+          }
+        }
+      }
+    },
+    "measure.sleep" : {
+      "comment" : "Name of a recovery part, on its own.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sleep"
+          }
+        }
+      }
+    },
+    "note.absent" : {
+      "comment" : "A list of recovery parts, joined with list.or.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No %1$@ today, so the other measures count more."
+          }
+        }
+      }
+    },
+    "note.baseline" : {
+      "comment" : "Days of watch data so far.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heart rate variability and resting heart rate count once there are 14 days of watch data (%1$@/14)."
+          }
+        }
+      }
+    },
+    "note.missing" : {
+      "comment" : "A list of recovery parts, joined with list.comma.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Missing today: %1$@. Add a check-in, or wear your watch tonight."
+          }
+        }
+      }
+    },
+    "note.noHistory" : {
+      "comment" : "Shown under the advice.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No training history yet, so this is based on recovery only."
+          }
+        }
+      }
+    },
+    "reason.feel.good" : {
+      "comment" : "From the daily check-in.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your check-in says you feel good today."
+          }
+        }
+      }
+    },
+    "reason.feel.great" : {
+      "comment" : "From the daily check-in.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your check-in says you feel great today."
+          }
+        }
+      }
+    },
+    "reason.feel.okay" : {
+      "comment" : "From the daily check-in.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your check-in says you feel okay today."
+          }
+        }
+      }
+    },
+    "reason.feel.rough" : {
+      "comment" : "From the daily check-in.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your check-in says you feel rough today."
+          }
+        }
+      }
+    },
+    "reason.feel.tired" : {
+      "comment" : "From the daily check-in.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your check-in says you feel tired today."
+          }
+        }
+      }
+    },
+    "reason.hrv.clearly.higher" : {
+      "comment" : "Today's value, then the usual value.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heart rate variability is %1$@ ms, clearly higher than your usual %2$@ ms."
+          }
+        }
+      }
+    },
+    "reason.hrv.clearly.lower" : {
+      "comment" : "Today's value, then the usual value.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heart rate variability is %1$@ ms, clearly lower than your usual %2$@ ms."
+          }
+        }
+      }
+    },
+    "reason.hrv.far.higher" : {
+      "comment" : "Today's value, then the usual value.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heart rate variability is %1$@ ms, far higher than your usual %2$@ ms."
+          }
+        }
+      }
+    },
+    "reason.hrv.far.lower" : {
+      "comment" : "Today's value, then the usual value.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heart rate variability is %1$@ ms, far lower than your usual %2$@ ms."
+          }
+        }
+      }
+    },
+    "reason.hrv.little.higher" : {
+      "comment" : "Today's value, then the usual value.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heart rate variability is %1$@ ms, a little higher than your usual %2$@ ms."
+          }
+        }
+      }
+    },
+    "reason.hrv.little.lower" : {
+      "comment" : "Today's value, then the usual value.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heart rate variability is %1$@ ms, a little lower than your usual %2$@ ms."
+          }
+        }
+      }
+    },
+    "reason.hrv.noSpread" : {
+      "comment" : "Today's value, then the usual value. Used when every earlier day had the same value.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heart rate variability is %1$@ ms; your usual is %2$@ ms."
+          }
+        }
+      }
+    },
+    "reason.hrv.usual" : {
+      "comment" : "Today's value, then the usual value.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heart rate variability is %1$@ ms, close to your usual %2$@ ms."
+          }
+        }
+      }
+    },
+    "reason.load.activity.less" : {
+      "comment" : "Percent difference from the 28-day average.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your activity over the last 7 days was %1$@%% less than usual."
+          }
+        }
+      }
+    },
+    "reason.load.activity.more" : {
+      "comment" : "Percent difference from the 28-day average.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your activity over the last 7 days was %1$@%% more than usual."
+          }
+        }
+      }
+    },
+    "reason.load.activity.same" : {
+      "comment" : "Training load against the 28-day average.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your activity over the last 7 days was about the same as usual."
+          }
+        }
+      }
+    },
+    "reason.load.strength.less" : {
+      "comment" : "Percent difference from the 28-day average.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your strength training over the last 7 days was %1$@%% less than usual."
+          }
+        }
+      }
+    },
+    "reason.load.strength.more" : {
+      "comment" : "Percent difference from the 28-day average.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your strength training over the last 7 days was %1$@%% more than usual."
+          }
+        }
+      }
+    },
+    "reason.load.strength.same" : {
+      "comment" : "Training load against the 28-day average.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your strength training over the last 7 days was about the same as usual."
+          }
+        }
+      }
+    },
+    "reason.restingHR.clearly.higher" : {
+      "comment" : "Today's value, then the usual value.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Resting heart rate is %1$@ bpm, clearly higher than your usual %2$@ bpm."
+          }
+        }
+      }
+    },
+    "reason.restingHR.clearly.lower" : {
+      "comment" : "Today's value, then the usual value.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Resting heart rate is %1$@ bpm, clearly lower than your usual %2$@ bpm."
+          }
+        }
+      }
+    },
+    "reason.restingHR.far.higher" : {
+      "comment" : "Today's value, then the usual value.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Resting heart rate is %1$@ bpm, far higher than your usual %2$@ bpm."
+          }
+        }
+      }
+    },
+    "reason.restingHR.far.lower" : {
+      "comment" : "Today's value, then the usual value.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Resting heart rate is %1$@ bpm, far lower than your usual %2$@ bpm."
+          }
+        }
+      }
+    },
+    "reason.restingHR.little.higher" : {
+      "comment" : "Today's value, then the usual value.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Resting heart rate is %1$@ bpm, a little higher than your usual %2$@ bpm."
+          }
+        }
+      }
+    },
+    "reason.restingHR.little.lower" : {
+      "comment" : "Today's value, then the usual value.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Resting heart rate is %1$@ bpm, a little lower than your usual %2$@ bpm."
+          }
+        }
+      }
+    },
+    "reason.restingHR.noSpread" : {
+      "comment" : "Today's value, then the usual value. Used when every earlier day had the same value.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Resting heart rate is %1$@ bpm; your usual is %2$@ bpm."
+          }
+        }
+      }
+    },
+    "reason.restingHR.usual" : {
+      "comment" : "Today's value, then the usual value.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Resting heart rate is %1$@ bpm, close to your usual %2$@ bpm."
+          }
+        }
+      }
+    },
+    "reason.sick" : {
+      "comment" : "Reason for Rest today.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You marked yourself sick, sore or injured."
+          }
+        }
+      }
+    },
+    "reason.sleep" : {
+      "comment" : "Hours slept, percent of the target, target hours.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You slept %1$@ h, %2$@%% of your %3$@ h target."
+          }
+        }
+      }
+    },
+    "reason.sleepQuality" : {
+      "comment" : "Hours slept, percent of the target, target hours, sleep quality score.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You slept %1$@ h, %2$@%% of your %3$@ h target. Sleep quality %4$@ of 100."
+          }
+        }
+      }
+    },
+    "status.buildingBaseline" : {
+      "comment" : "Title while there are under 14 days of watch data.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Building your baseline"
+          }
+        }
+      }
+    },
+    "status.notEnoughData" : {
+      "comment" : "Title when there is too little data for advice.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not enough data today"
+          }
+        }
+      }
+    },
+    "widget.buildingBaseline.hint" : {
+      "comment" : "Today widget (iPhone only). Days of watch data so far.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Do today's check-in and add last night's sleep. %1$@ of 14 days so far."
+          }
+        }
+      }
+    },
+    "widget.notEnoughData" : {
+      "comment" : "Today widget (iPhone only). Short title.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not enough data"
+          }
+        }
+      }
+    },
+    "widget.notEnoughData.hint" : {
+      "comment" : "Today widget (iPhone only).",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Do today's check-in in Strain."
+          }
+        }
+      }
+    }
   },
   "version" : "1.0"
 }

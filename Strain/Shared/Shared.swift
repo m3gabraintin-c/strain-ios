@@ -33,6 +33,16 @@ extension Calendar {
     }
 }
 
+extension CallText {
+    /// The sentence in the app's language, from Localizable.xcstrings. A key with no translation stays English.
+    var localized: String {
+        let language = Locale(identifier: Bundle.main.preferredLocalizations.first ?? "en")
+        return text(decimalSeparator: language.decimalSeparator ?? ".") {
+            Bundle.main.localizedString(forKey: $0, value: Self.english[$0], table: nil)
+        }
+    }
+}
+
 extension Advice {
     var symbol: String {
         switch self {

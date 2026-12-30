@@ -1,6 +1,7 @@
 // Shared by every screen: storage, the model, formatting, the h() DOM helper, the sheet and common cards.
 import * as E from "./engine.js";
 import { HISTORY_DAYS } from "./health.js";
+import { message, messageText } from "./messages.js";
 import { refresh } from "./app.js";
 
 const REF = 978307200;                       // Swift's reference date (2001-01-01) in Unix seconds
@@ -362,9 +363,9 @@ export function recommendationCard(a, onopen) {
     r = a.recovery != null ? a.recovery / 100 : 1; title = E.ADVICE[a.advice]; glyph = st.glyph;
     if (a.recovery != null) detail = `Recovery ${Math.round(a.recovery)}`;
   } else if (a.status === "buildingBaseline") {
-    color = "sleep"; r = a.baselineDays / 14; title = "Building your baseline"; glyph = "⧗"; detail = `${a.baselineDays}/14 days`;
+    color = "sleep"; r = a.baselineDays / 14; title = messageText(message("status.buildingBaseline")); glyph = "⧗"; detail = `${a.baselineDays}/14 days`;
   } else {
-    color = "muted"; r = null; title = "Not enough data today"; glyph = "?";
+    color = "muted"; r = null; title = messageText(message("status.notEnoughData")); glyph = "?";
   }
   const label = a.status === "recommendation" ? `Recommendation: ${title}` + (detail ? `. ${detail} out of 100` : "") : title + (detail ? ` (${detail})` : "");
   const kids = [

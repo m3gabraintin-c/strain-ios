@@ -18,14 +18,14 @@ enum TodayCall {
         var parts: [String]
         switch a.status {
         case .recommendation(let advice):
-            parts = [advice.rawValue + "."]
-            if let r = a.recovery { parts.append("Recovery \(Int(r.rounded())) out of 100.") }
-            parts += a.reasons.map(sentence)
+            parts = [sentence(advice.text.localized)]
+            if let r = a.recovery { parts.append(String(localized: "Recovery \(Int(r.rounded())) out of 100.")) }
+            parts += a.reasonTexts.map { sentence($0.localized) }
         case .buildingBaseline(let days):
-            parts = ["Still building your baseline, \(days) of 14 days.",
-                     "Do today's check-in and add last night's sleep in Strain to get advice today."]
+            parts = [String(localized: "Still building your baseline, \(days) of 14 days."),
+                     String(localized: "Do today's check-in and add last night's sleep in Strain to get advice today.")]
         case .notEnoughData:
-            parts = ["Not enough data today for advice."] + a.notes.prefix(1).map(sentence)
+            parts = [String(localized: "Not enough data today for advice.")] + a.noteTexts.prefix(1).map { sentence($0.localized) }
         }
         return parts.joined(separator: " ")
     }

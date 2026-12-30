@@ -40,7 +40,7 @@ if ("serviceWorker" in navigator && location.protocol === "https:") navigator.se
 // Every copy of Strain, in a browser tab or on a home screen, checks for a new release when it comes to the
 // front and every 30 minutes. If one is out it reloads at once, unless you're in the middle of a form or a Health import.
 // Your data is in this browser's storage, so a reload loses nothing.
-const RELEASE_FILES = ["index.html", "app.js", "ui.js", "today.js", "log.js", "workouts.js", "trends.js", "food.js", "food-copy.js", "settings.js", "engine.js", "health.js", "style.css"];
+const RELEASE_FILES = ["index.html", "app.js", "ui.js", "today.js", "log.js", "workouts.js", "trends.js", "food.js", "food-copy.js", "settings.js", "engine.js", "messages.js", "health.js", "style.css"];
 let releaseStamp = null;
 async function currentRelease() {
   const heads = await Promise.all(RELEASE_FILES.map(f => fetch(f, { method: "HEAD", cache: "no-store" })));

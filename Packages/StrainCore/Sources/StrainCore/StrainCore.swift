@@ -92,8 +92,12 @@ public struct Assessment: Sendable, Equatable {
     public var recovery: Double?
     public var components: [ComponentScore]
     public var load: LoadResult
-    public var reasons: [String]           // at most two, biggest first
-    public var notes: [String]
+    public var reasonTexts: [CallText]     // at most two, biggest first
+    public var noteTexts: [CallText]
+
+    /// In English. The app shows `reasonTexts` and `noteTexts` through its string catalog instead.
+    public var reasons: [String] { reasonTexts.map(\.english) }
+    public var notes: [String] { noteTexts.map(\.english) }
 
     public var advice: Advice? {
         if case .recommendation(let a) = status { return a }
@@ -125,7 +129,7 @@ public struct RecommendationEngine: Sendable {
 
         if sickOrInjured {
             return Assessment(status: .recommendation(.rest), recovery: nil, components: [], load: load,
-                              reasons: ["You marked yourself sick, sore or injured."], notes: [])
+                              reasonTexts: [CallText("reason.sick")], noteTexts: [])
         }
 
         let baseline = (1...Self.baselineDays).compactMap { byDay[shift(today, -$0)] }
@@ -152,37 +156,37 @@ public struct RecommendationEngine: Sendable {
             components.append(ComponentScore(kind: .feel, value: f, baselineMean: nil, baselineSD: nil, score: clamp(f)))
         }
         let measured: [RecoveryKind] = [.hrv, .restingHR, .sleep]
-        let missing = measured.filter { k in !components.contains { $0.kind == k } }.map { $0.rawValue.lowercasedFirst }
+        let missing = measured.filter { k in !components.contains { $0.kind == k } }.map { CallText("measure.inline.\($0.keyName)") }
 
         guard components.count >= 2 else {
             if !baselineReady {
                 return Assessment(status: .buildingBaseline(days: usableDays), recovery: nil, components: [],
-                                  load: load, reasons: [], notes: [])
+                                  load: load, reasonTexts: [], noteTexts: [])
             }
-            return Assessment(status: .notEnoughData, recovery: nil, components: components, load: load, reasons: [],
-                              notes: ["Missing today: " + missing.joined(separator: ", ") + ". Add a check-in, or wear your watch tonight."])
+            return Assessment(status: .notEnoughData, recovery: nil, components: components, load: load, reasonTexts: [],
+                              noteTexts: [CallText("note.missing", .list(missing, separator: "list.comma"))])
         }
 
         let totalWeight = components.reduce(0) { $0 + $1.kind.weight }
         let recovery = components.reduce(0) { $0 + $1.score * $1.kind.weight } / totalWeight
 
         var advice: Advice = recovery >= 67 ? .doMore : recovery >= 34 ? .keepSteady : .doLess
-        var notes: [String] = []
+        var notes: [CallText] = []
         if let ratio = load.ratio {
             if ratio > 1.5 { advice = .doLess } else if ratio > 1.3 { advice = advice.easier }
         } else {
-            notes.append("No training history yet, so this is based on recovery only.")
+            notes.append(CallText("note.noHistory"))
         }
         if !baselineReady {
             if usableDays > 0 {
-                notes.append("Heart rate variability and resting heart rate count once there are 14 days of watch data (\(usableDays)/14).")
+                notes.append(CallText("note.baseline", .number("\(usableDays)")))
             }
         } else if !missing.isEmpty {
-            notes.append("No \(missing.joined(separator: " or ")) today, so the other measures count more.")
+            notes.append(CallText("note.absent", .list(missing, separator: "list.or")))
         }
 
         return Assessment(status: .recommendation(advice), recovery: recovery, components: components, load: load,
-                          reasons: reasons(components, load), notes: notes)
+                          reasonTexts: reasons(components, load), noteTexts: notes)
     }
 
     /// Load ratio from complete days ending the day before `day`. Used by Today and the Trends chart.
@@ -225,37 +229,41 @@ public struct RecommendationEngine: Sendable {
                               score: clamp(50 + (inverted ? -25 : 25) * z))
     }
 
-    private func reasons(_ components: [ComponentScore], _ load: LoadResult) -> [String] {
-        var candidates: [(impact: Double, text: String)] = components.map { c in
+    private func reasons(_ components: [ComponentScore], _ load: LoadResult) -> [CallText] {
+        var candidates: [(impact: Double, text: CallText)] = components.map { c in
             (c.kind.weight * abs(c.score - 50), describe(c))
         }
         if let ratio = load.ratio {
-            let what = ratio == load.activityRatio ? "activity" : "strength training"
+            let what = ratio == load.activityRatio ? "activity" : "strength"
             let impact = ratio > 1.5 ? 1000 : ratio > 1.3 ? 500 : abs(ratio - 1) * 50
             let pct = (ratio - 1) * 100
-            let amount = abs(pct) < 5 ? "about the same as usual" : "\(fmt(abs(pct), 0))% \(pct > 0 ? "more" : "less") than usual"
-            candidates.append((impact, "Your \(what) over the last 7 days was \(amount)."))
+            let text = abs(pct) < 5 ? CallText("reason.load.\(what).same")
+                : CallText("reason.load.\(what).\(pct > 0 ? "more" : "less")", .number(fmt(abs(pct), 0)))
+            candidates.append((impact, text))
         }
         return candidates.sorted { $0.impact > $1.impact }.prefix(2).map(\.text)
     }
 
-    private func describe(_ c: ComponentScore) -> String {
+    private func describe(_ c: ComponentScore) -> CallText {
         switch c.kind {
         case .sleep:
-            return "You slept \(fmt(c.value, 1)) h, \(fmt(c.value / sleepTargetHours * 100, 0))% of your \(fmt(sleepTargetHours, 1)) h target."
-                + (c.sleepQuality.map { " Sleep quality \(fmt($0, 0)) of 100." } ?? "")
+            let slept = CallText.Argument.number(fmt(c.value, 1)), target = CallText.Argument.number(fmt(sleepTargetHours, 1))
+            let percent = CallText.Argument.number(fmt(c.value / sleepTargetHours * 100, 0))
+            if let q = c.sleepQuality { return CallText("reason.sleepQuality", slept, percent, target, .number(fmt(q, 0))) }
+            return CallText("reason.sleep", slept, percent, target)
         case .feel:
             let word = c.score >= 80 ? "great" : c.score >= 60 ? "good" : c.score >= 40 ? "okay" : c.score >= 20 ? "tired" : "rough"
-            return "Your check-in says you feel \(word) today."
+            return CallText("reason.feel.\(word)")
         case .hrv, .restingHR:
-            let unit = c.kind == .hrv ? "ms" : "bpm"
             let m = c.baselineMean ?? 0, sd = c.baselineSD ?? 0
-            let now = "\(c.kind.rawValue) is \(fmt(c.value, 0)) \(unit)"
-            guard sd > 0 else { return "\(now); your usual is \(fmt(m, 0)) \(unit)." }
+            func say(_ variant: String) -> CallText {
+                CallText("reason.\(c.kind.keyName).\(variant)", .number(fmt(c.value, 0)), .number(fmt(m, 0)))
+            }
+            guard sd > 0 else { return say("noSpread") }
             let z = abs(c.value - m) / sd
-            if z < 0.5 { return "\(now), close to your usual \(fmt(m, 0)) \(unit)." }
-            let degree = z < 1 ? "a little" : z < 2 ? "clearly" : "far"
-            return "\(now), \(degree) \(c.value > m ? "higher" : "lower") than your usual \(fmt(m, 0)) \(unit)."
+            if z < 0.5 { return say("usual") }
+            let degree = z < 1 ? "little" : z < 2 ? "clearly" : "far"
+            return say("\(degree).\(c.value > m ? "higher" : "lower")")
         }
     }
 
@@ -279,4 +287,3 @@ func standardDeviation(_ xs: [Double], mean m: Double) -> Double {
     return (xs.reduce(0) { $0 + ($1 - m) * ($1 - m) } / Double(xs.count - 1)).squareRoot()
 }
 func fmt(_ x: Double, _ digits: Int) -> String { String(format: "%.\(digits)f", x) }
-extension String { var lowercasedFirst: String { prefix(1).lowercased() + dropFirst() } }

@@ -113,7 +113,7 @@ struct WeekView: View {
                     LabeledContent {
                         Text(days(s.days(a)))
                     } label: {
-                        Label(a.rawValue, systemImage: a.symbol).foregroundStyle(a.tint)
+                        Label(a.text.localized, systemImage: a.symbol).foregroundStyle(a.tint)
                     }
                 }
             } header: {
