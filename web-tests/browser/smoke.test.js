@@ -39,7 +39,11 @@ async function open(t, init) {
   const page = await context.newPage(), problems = [];
   page.on("pageerror", e => problems.push(`script error: ${e.message}`));
   page.on("console", m => { if (m.type() === "error") problems.push(`console error: ${m.text()}`); });
-  page.on("requestfailed", r => problems.push(`request failed: ${r.url()}`));
+  page.on("requestfailed", r => {
+    // A test that reloads straight away cuts off the page's background check for a new release (HEAD requests in app.js).
+    if (r.method() === "HEAD" && r.failure()?.errorText === "net::ERR_ABORTED") return;
+    problems.push(`request failed: ${r.method()} ${r.url()} ${r.failure()?.errorText}`);
+  });
   page.on("response", r => { if (r.status() >= 400) problems.push(`${r.status()}: ${r.url()}`); });
   await page.goto(base);
   return { page, problems };
