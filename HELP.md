@@ -380,6 +380,6 @@ A backup from the web page restores in the iPhone app (Settings → Restore from
 
 Once you've opened the page over the internet, it keeps a copy of itself so it opens and works without a connection. The food database is kept the first time **Add food** loads it.
 
-Each open copy of Strain, in a browser tab or on your home screen, checks for a new version when you come back to it and every 30 minutes. If there is one, it reloads straight away, unless you're in the middle of a form or a sheet; then a banner says "A new version of Strain is ready" with **Update now**. Your data stays as it is.
+Each open copy of Strain, in a browser tab or on your home screen, checks for a new version when you come back to it and every 30 minutes. If there is one, a small bar at the top says "Strain was updated." with **Reload**. Nothing changes until you tap it, so finish and save what you're typing first; everything you've saved stays as it is. The version you're on is at the bottom of Settings.
 
 On an iPhone, when the page isn't running from your home screen, an **Open iPhone app** link at the top opens the native app if you have it installed.

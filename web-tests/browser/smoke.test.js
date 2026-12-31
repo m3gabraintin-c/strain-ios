@@ -348,7 +348,8 @@ test("a big Health import shows progress, can be cancelled, and holds back an up
   await page.evaluate(() => { document.activeElement?.blur(); window.samePage = true; });
   await page.route("**/health.js", r => r.fulfill({ status: 200, headers: { etag: "a-new-release" } }));
   await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
-  await page.waitForSelector("text=A new version of Strain is ready");
+  await page.click("#update button:has-text('Reload')");
+  await page.waitForSelector("#toast:has-text('Your Health import is still running.')");
   assert.equal(await page.evaluate(() => window.samePage), true, "the page didn't reload during the import");
   await page.evaluate(() => window.sendRest());
   await page.waitForSelector("#toast:has-text('Imported 1 day and 0 workouts.')");
