@@ -52,6 +52,10 @@ test("the current lists agree", () => {
   assert.deepEqual(problems(FILES, RELEASE, CACHE), []);
 });
 
+test("the version in Settings is the service worker's", () => {
+  assert.equal(`strain-v${read("ui.js").match(/export const VERSION = (\d+);/)?.[1]}`, CACHE, "raise VERSION in docs/ui.js and CACHE in docs/sw.js together");
+});
+
 test("CACHE looks like strain-v<number>", () => {
   assert.match(CACHE, /^strain-v\d+$/);
   assert.deepEqual(problems(FILES, RELEASE, "strain-v"), ['CACHE is "strain-v", expected strain-v<number>']);

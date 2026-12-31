@@ -15,10 +15,11 @@ What changed in each release of Strain, for both the iPhone app and the web vers
 - **Siri and Shortcuts**: "Log a set" (exercise, reps, weight, optional note), "Start a session" and "Get today's call". They work as soon as the app is installed, for example "Hey Siri, log a set in Strain". Logging from Siri uses the same checks as the Add set button (0 to 1,000 reps, 0 to 1,000 kg, no archived exercises) and also announces personal bests. Weight is in your chosen unit; leave it out to reuse your last weight for that exercise.
 
 - **Sleep consistency** (iPhone and web): the Sleep pattern card now says in one sentence how much your bedtime and wake time varied over the last 14 nights, and How this works explains the formula.
+- **Update notice** (web): when a new version is out, a small "Strain was updated" bar with a Reload button appears, instead of the page reloading by itself. The version number is at the bottom of Settings.
 
 ### Changed
 
-- Web: importing a big Apple Health export no longer freezes the page. The progress bar moves as the file is read, **Cancel import** stops it without changing anything, and an app update waits until the import is done. A made-up 1 GB export takes about 20 seconds with a desktop processor slowed to a quarter speed.
+- Web: importing a big Apple Health export no longer freezes the page. The progress bar moves as the file is read, **Cancel import** stops it without changing anything, and an app update can't interrupt it. A made-up 1 GB export takes about 20 seconds with a desktop processor slowed to a quarter speed.
 - Web: importing an Apple Health export now copes with odd files. A file cut off partway keeps everything before the cut, records repeated in the export or recorded by two watches (energy, sleep, workouts) are counted once, records with a missing or unreadable date or number are skipped instead of stopping the import, times with unusual offsets or no offset read correctly, and exports whose file has another name in some languages (e.g. exportar.xml) are found. Settings > Apple Health lists in plain words what was skipped, and says when the export has no sleep at all.
 - iPhone: a full backup's file name now includes the time as well as the date, so a second backup on the same day doesn't replace the first.
 - iPhone: **Restore from backup** uses a different file picker. The old one could show the backup file but ignore taps on it (seen in the simulator).

@@ -73,6 +73,11 @@ button.card:active { transform: scale(.98); }
 .danger h2 { color: var(--danger-line); }
 .danger ul { margin: 0; padding-left: 20px; }
 
+/* "Strain was updated" bar (app.js): stays at the top while you scroll */
+#update { position: sticky; top: calc(8px + env(safe-area-inset-top)); z-index: 4; max-width: 600px; margin: 0 auto 12px; padding: 6px 6px 6px 16px;
+          display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 0.882rem; font-weight: 600;
+          border-radius: 22px; background: var(--warn-bg); border: 1px solid var(--warn-line); }
+
 /* controls */
 .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
 .btn, .pill { font: inherit; font-weight: 600; border: 0; border-radius: 999px; padding: 11px 18px; min-height: 44px;

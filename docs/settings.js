@@ -2,7 +2,7 @@ import * as E from "./engine.js";
 import { checkHealthCSV, HISTORY_DAYS, importHealthExport, parseHealthCSV } from "./health.js";
 import { $, caption, card, changed, db, drawSheet, exById, food, formatted, h, header, health, meta, nowRef, num, openSheet, plural,
   popSheet, prefs, refToMs, REPO, save, segmented, setData, setsOf, sleepTarget, tapCard, toast, today, unit, uuid,
-  workouts } from "./ui.js";
+  VERSION, workouts } from "./ui.js";
 import { checkinSheet, howItWorks } from "./today.js";
 import { routineById, routinesSheet } from "./log.js";
 import { MEAL_NAME } from "./food.js";
@@ -159,6 +159,7 @@ export function renderSettings() {
       h("p", { class: "caption", style: "text-align:center" }, "Sample data, not yours: the iPhone app's Today screen."),
       h("a", { class: "btn", href: REPO }, "How to install it")),
     tapCard(() => openSheet("How this works", howItWorks), "How this works", header("How this works", { glyph: "?", chevron: true })),
+    h("p", { class: "caption", id: "version", style: "text-align:center" }, `Strain web version ${VERSION}`),
     h("p", { class: "caption", style: "text-align:center" }, "No accounts, no servers, no tracking. ", h("a", { href: "https://github.com/m3gabraintin-c/strain-ios" }, "Source code"), " · MIT licence · Training heuristics, not medical advice."),
   ];
 }
