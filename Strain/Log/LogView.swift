@@ -174,6 +174,7 @@ struct LogView: View {
                 }
             }
             .navigationTitle("Log")
+            .scrollDismissesKeyboard(.immediately)   // the number pad has no key to close it
             .safeAreaInset(edge: .bottom) { entryButtons }
             .onAppear { if selectedID == nil || !shown.contains(where: { $0.id == selectedID }) { selectedID = shown.first?.id; prefill() } }
             .onChange(of: selectedID) { prefill(); logError = nil }

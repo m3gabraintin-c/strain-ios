@@ -33,6 +33,7 @@ What changed in each release of Strain, for both the iPhone app and the web vers
 - **Moving a past session** (iPhone and web): its sets move with it, so Progress shows them in the right week. They used to stay on the old date.
 - Usual bedtime and wake time (iPhone and web) are no longer an hour off on the day the clocks change.
 - iPhone: an exercise you've never logged starts at 10 reps and no weight, instead of keeping the numbers from the exercise you had open before it.
+- iPhone: scrolling the Log screen puts the number pad away, which has no key of its own to close it.
 - iPhone: the Food tab moves on to the new day when the app stays open overnight, and opening it from Today always shows today.
 - iPhone: editing a quick-added food of 1,000 kcal or more could save 1.2 instead of 1,200 in regions that write 1.200.
 - iPhone: a food amount over 10 kg now says why it can't be saved, and saving an edited My Food returns to the list. Session duration stays within 0 to 600 minutes, and an edited set within 1,000 kg.
