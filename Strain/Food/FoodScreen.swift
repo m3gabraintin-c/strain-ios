@@ -8,10 +8,18 @@ struct FoodScreen: View {
     @AppStorage("foodView") private var view = "today"
     @AppStorage(FoodPrefs.energyUnit) private var energyUnit = "kcal"           // redraws when these change
     @AppStorage(Prefs.weightUnit) private var unitRaw = WeightUnit.current.rawValue
-    @State private var day = Calendar.autoupdatingCurrent.dayKey()
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var nav = AppNavigator.shared
     @State private var showSettings = false
 
+    /// Today unless another day was picked. Picking today goes back to following the date.
+    private var day: Binding<String> {
+        Binding(get: { nav.foodDay ?? Calendar.autoupdatingCurrent.dayKey() },
+                set: { nav.foodDay = $0 == Calendar.autoupdatingCurrent.dayKey() ? nil : $0 })
+    }
+
     var body: some View {
+        let _ = scenePhase   // redraws when the app comes back, perhaps on a new day
         NavigationStack {
             CardPage {
                 if startWeightKg == 0 {
@@ -24,9 +32,9 @@ struct FoodScreen: View {
                     }
                     .pickerStyle(.segmented)
                     switch view {
-                    case "history": FoodHistoryView { day = $0; view = "today" }
+                    case "history": FoodHistoryView { day.wrappedValue = $0; view = "today" }
                     case "progress": FoodProgressView()
-                    default: FoodTodayView(day: $day)
+                    default: FoodTodayView(day: day)
                     }
                 }
             }

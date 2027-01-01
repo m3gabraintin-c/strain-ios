@@ -448,7 +448,7 @@ struct WorkoutDetailView: View {
                 // Time between readings goes to the earlier one's zone; gaps over a minute (watch off the wrist) don't count.
                 let minutes = (0..<5).map { z in
                     zip(rates, rates.dropFirst()).reduce(0.0) { sum, p in
-                        let f = p.0.bpm / maxHR, zone = min(4, max(0, Int((f - 0.5) / 0.1)))
+                        let f = p.0.bpm / maxHR, zone = min(4, max(0, Int((f - 0.5) / 0.1 + 1e-9)))
                         return f >= 0.5 && zone == z ? sum + min(60, p.1.date.timeIntervalSince(p.0.date)) / 60 : sum
                     }
                 }

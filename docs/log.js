@@ -1,22 +1,24 @@
 import * as E from "./engine.js";
-import { $, caption, card, changed, countsTowardLoad, db, describeRecord, exById, fromUnit, h, header, lastSetOf, longDate, msToRef, nowRef, num,
+import { $, caption, card, changed, countsTowardLoad, db, describeRecord, exById, h, header, lastSetOf, longDate, msToRef, nowRef, num,
   openSheet, plural, popSheet, prefillSetOf, prefs, records, refToMs, replaceSheet, save, sessionLoad, SET_TYPE_NAME, shortDate, stepper, tapCard, toast,
-  todaySession, toUnit, typeBadge, undoable, unit, unitStep, uuid, weightText } from "./ui.js";
-import { refresh, shownTab } from "./app.js";
+  todaySession, toUnit, typeBadge, undoable, unit, unitStep, uuid, weightShown, weightText, weightTyped } from "./ui.js";
+import { refresh } from "./app.js";
 
 // ============================================================ Log
 
-let selected = null, logReps = null, logWeight = null, logType = "normal";
-let restUntil = 0, bestNotice = null;
+let selected = null, logReps = null, logWeight = null, logType = "normal", logNote = "";
+let restUntil = 0, bestNotice = null, bestTimer = null;
 export const routineById = id => db.routines.find(r => r.id === id);
 const restText = sec => sec % 60 ? (sec < 60 ? `${sec} s` : `${Math.floor(sec / 60)} min ${sec % 60} s`) : `${sec / 60} min`;
 
+/** Takes one thing off the page without a redraw, which would wipe whatever is half-typed in an open sheet. */
+const removeNow = selector => document.querySelector(selector)?.remove();
 /** Counts down on screen only: no notifications, so it works while the page is open. */
 function restTick() {
   const left = Math.ceil((restUntil - Date.now()) / 1000), el = $("rest-left");
   if (left > 0) { if (el) el.textContent = `Rest ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`; return; }
   clearInterval(restTick.timer); restTick.timer = null;
-  if (restUntil) { restUntil = 0; navigator.vibrate?.([200, 100, 200]); toast("Rest over"); if (shownTab === "log") refresh(); }
+  if (restUntil) { restUntil = 0; navigator.vibrate?.([200, 100, 200]); toast("Rest over"); removeNow(".rest-bar"); }
 }
 function startRest(ms) {
   restUntil = ms;
@@ -27,7 +29,7 @@ function restBar() {
   return h("div", { class: "row rest-bar", role: "timer", "aria-label": "Rest timer" },
     h("b", { id: "rest-left", class: "grow", style: "font-variant-numeric:tabular-nums" }, ""),
     h("button", { class: "btn", type: "button", onclick: () => { startRest(restUntil + 15e3); restTick(); } }, "+15 s"),
-    h("button", { class: "btn", type: "button", onclick: () => { restUntil = 0; clearInterval(restTick.timer); refresh(); } }, "Skip"));
+    h("button", { class: "btn", type: "button", onclick: () => { restUntil = 0; clearInterval(restTick.timer); removeNow(".rest-bar"); } }, "Skip"));
 }
 
 /** Today's order and skips for the active routine (RoutinePlan), or null on another day or with no routine. */
@@ -56,7 +58,7 @@ export function renderLog() {
   const active = routine ? (plan ? E.planRemaining(plan) : routine.exerciseIDs).map(exById).filter(e => e && !e.isArchived) : all;
   if (!exById(selected) || exById(selected).isArchived) { selected = active[0]?.id ?? null; logReps = logWeight = null; }
   const ex = exById(selected), last = ex && lastSetOf(ex.id), from = ex && prefillSetOf(ex.id);
-  if (logReps == null) { logReps = from?.reps ?? 10; logWeight = from?.weightKg ?? 0; logType = "normal"; }   // logWeight is kg
+  if (logReps == null) { logReps = from?.reps ?? 10; logWeight = from?.weightKg ?? 0; logType = "normal"; logNote = ""; }   // logWeight is kg
   const session = todaySession();
   const add = (reps, weightKg, note, type) => {
     let s = todaySession();
@@ -66,7 +68,8 @@ export function renderLog() {
     const isBest = E.setCounts(type) && top && E.isBetter(rec, top, repsFirst);
     s.sets.push({ id: uuid(), exerciseID: ex.id, reps, weightKg, note, type, createdAt: nowRef() });
     if (prefs.restSeconds > 0) startRest(Date.now() + prefs.restSeconds * 1000);
-    if (isBest) { bestNotice = `🏆 New personal best: ${describeRecord(ex, rec)}`; setTimeout(() => { bestNotice = null; if (shownTab === "log") refresh(); }, 5000); }
+    if (isBest) { bestNotice = `🏆 New personal best: ${describeRecord(ex, rec)}`; clearTimeout(bestTimer); bestTimer = setTimeout(() => { bestNotice = null; removeNow(".best-notice"); }, 5000); }
+    logNote = "";
     changed(); toast(`Added: ${ex.name}, ${reps} reps.`);
     restTick();
   };
@@ -103,9 +106,9 @@ export function renderLog() {
       ex && [
         h("label", { class: "field" }, "Reps", stepper("reps", logReps, 1, 0, 1000, "reps")),
         h("label", { class: "field" }, `${ex.kind === "bodyweight" ? "Added weight" : ex.perArm ? "Weight per arm" : "Weight"} (${unit()})`,
-          stepper("weight", +toUnit(logWeight).toFixed(2), unitStep(), 0, Math.round(toUnit(1000)), `weight in ${unit() === "lb" ? "pounds" : "kilograms"}`)),
+          stepper("weight", weightShown(logWeight), unitStep(), 0, Math.round(toUnit(1000)), `weight in ${unit() === "lb" ? "pounds" : "kilograms"}`)),
         h("label", { class: "field" }, "Set type", typeSelect("set-type", logType)),
-        h("label", { class: "field" }, "Note", h("input", { id: "note", type: "text", maxlength: 200, placeholder: "optional" })),
+        h("label", { class: "field" }, "Note", h("input", { id: "note", type: "text", maxlength: 200, placeholder: "optional", value: logNote, oninput: e => { logNote = e.target.value; } })),
         h("label", { class: "field" }, "Rest timer", h("select", { onchange: e => { prefs.restSeconds = +e.target.value; save(); } },
           [0, 30, 60, 90, 120, 180].map(v => h("option", { value: v, selected: v === prefs.restSeconds }, v ? restText(v) : "Off")))),
         from && caption(`Pre-filled from your last ${ex.name}: ${from.reps} reps, ${weightText(from)}, ${shortDate(refToMs(from.createdAt))}.`),
@@ -113,7 +116,7 @@ export function renderLog() {
           last && h("button", { class: "btn", type: "button", style: "flex:1", onclick: () => add(last.reps, last.weightKg, last.note, last.type ?? "normal") },
             "↺ Repeat " + describeRecord(ex, { reps: last.reps, weightKg: last.weightKg }) + (typeBadge(last) ? ` (${typeBadge(last).toLowerCase()})` : "")),
           h("button", { class: "btn primary", type: "button", style: "flex:1", onclick: () => {
-            const reps = Math.round(+$("reps").value), weightKg = fromUnit(+$("weight").value);
+            const reps = Math.round(+$("reps").value), weightKg = weightTyped(+$("weight").value, logWeight);
             if (!(reps >= 0 && reps <= 1000) || !(weightKg >= 0 && weightKg <= 1000)) { toast(`Reps must be 0–1000 and weight 0–${Math.round(toUnit(1000))} ${unit()}.`); return; }
             logReps = reps; logWeight = weightKg;
             const type = $("set-type").value;
@@ -128,7 +131,7 @@ export function renderLog() {
   ];
 }
 // Keep typed values when the page redraws.
-document.addEventListener("change", e => { if (e.target.id === "reps") logReps = +e.target.value; if (e.target.id === "weight") logWeight = fromUnit(+e.target.value); if (e.target.id === "set-type") logType = e.target.value; });
+document.addEventListener("change", e => { if (e.target.id === "reps") logReps = +e.target.value; if (e.target.id === "weight") logWeight = weightTyped(+e.target.value, logWeight); if (e.target.id === "set-type") logType = e.target.value; });
 const typeSelect = (id, value) => h("select", { id }, E.SET_TYPES.map(t => h("option", { value: t, selected: t === value }, SET_TYPE_NAME[t])));
 
 /** Duration, effort and the sets of one session (SessionDetails in LogView.swift). */
@@ -165,11 +168,11 @@ function setEditor(sessionId, setId) {
   const bw = exById(set.exerciseID)?.kind === "bodyweight";
   return [
     card(h("label", { class: "field" }, "Reps", stepper("edit-reps", set.reps, 1, 0, 1000, "reps")),
-      h("label", { class: "field" }, `${bw ? "Added weight" : "Weight"} (${unit()})`, stepper("edit-weight", +toUnit(set.weightKg).toFixed(2), unitStep(), 0, Math.round(toUnit(1000)), "weight")),
+      h("label", { class: "field" }, `${bw ? "Added weight" : "Weight"} (${unit()})`, stepper("edit-weight", weightShown(set.weightKg), unitStep(), 0, Math.round(toUnit(1000)), "weight")),
       h("label", { class: "field" }, "Set type", typeSelect("edit-type", set.type ?? "normal")),
       h("label", { class: "field" }, "Note", h("input", { id: "edit-note", type: "text", maxlength: 200, value: set.note }))),
     h("button", { class: "btn primary wide", type: "button", onclick: () => {
-      const reps = Math.round(+$("edit-reps").value), w = fromUnit(+$("edit-weight").value);
+      const reps = Math.round(+$("edit-reps").value), w = weightTyped(+$("edit-weight").value, set.weightKg);
       if (!(reps >= 0 && reps <= 1000) || !(w >= 0 && w <= 1000)) { toast("Reps and weight must be between 0 and 1000."); return; }
       Object.assign(set, { reps, weightKg: w, type: $("edit-type").value, note: $("edit-note").value.trim() });
       changed(); popSheet();
@@ -261,10 +264,15 @@ export function sessionEditor(id) {
   return [
     card(h("label", { class: "field" }, "Date", h("input", { type: "datetime-local", value: local, onchange: e => {
       const ms = new Date(e.target.value).getTime();
-      if (isFinite(ms)) { session.date = msToRef(ms); changed(); }
+      if (!isFinite(ms)) return;
+      // The sets move with the session: Progress goes by each set's own time.
+      const by = msToRef(ms) - session.date;
+      session.date += by;
+      for (const x of session.sets) x.createdAt += by;
+      changed();
     } })), sessionDetails(session)),
     h("button", { class: "btn destructive wide", type: "button", onclick: () => {
-      if (!confirm(`Delete this session and its ${session.sets.length} sets? This can't be undone.`)) return;
+      if (!confirm(`Delete this session and its ${plural(session.sets.length, "set")}? This can't be undone.`)) return;
       db.sessions = db.sessions.filter(s => s.id !== id);
       changed(); popSheet();
     } }, "Delete session"),

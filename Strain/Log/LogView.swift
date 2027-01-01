@@ -174,6 +174,7 @@ struct LogView: View {
                 }
             }
             .navigationTitle("Log")
+            .scrollDismissesKeyboard(.immediately)   // the number pad has no key to close it
             .safeAreaInset(edge: .bottom) { entryButtons }
             .onAppear { if selectedID == nil || !shown.contains(where: { $0.id == selectedID }) { selectedID = shown.first?.id; prefill() } }
             .onChange(of: selectedID) { prefill(); logError = nil }
@@ -325,9 +326,9 @@ struct LogView: View {
 
     private func prefill() {
         type = .normal
-        guard let last = selected?.prefillSet else { return }
-        reps = last.reps
-        weight = last.weightKg
+        let last = selected?.prefillSet
+        reps = last?.reps ?? 10   // never logged: start fresh, not from the exercise before it
+        weight = last?.weightKg ?? 0
     }
 
     private func add(_ exercise: Exercise, reps: Int, weight: Double, note: String, type: SetType) {
@@ -393,7 +394,8 @@ struct SessionDetails: View {
         HStack {
             Text("Duration")
             Spacer()
-            TextField("minutes", value: $session.durationMinutes, format: .number)
+            TextField("minutes", value: Binding(get: { session.durationMinutes },
+                                                set: { session.durationMinutes = $0.map { min(max($0, 0), 600) } }), format: .number)
                 .keyboardType(.decimalPad)
                 .multilineTextAlignment(.trailing)
                 .frame(maxWidth: 90)
@@ -456,7 +458,8 @@ struct SetEditor: View {
         NavigationStack {
             Form {
                 Stepper(value: $set.reps, in: 0...1000) { LabeledContent("Reps", value: "\(set.reps)") }
-                WeightField(title: set.exercise?.kind == .bodyweight ? "Added weight" : "Weight", weightKg: $set.weightKg)
+                WeightField(title: set.exercise?.kind == .bodyweight ? "Added weight" : "Weight",
+                            weightKg: Binding(get: { set.weightKg }, set: { set.weightKg = min(max($0, 0), 1000) }))
                 SetTypePicker(type: $set.type)
                 TextField("Note (optional)", text: $set.note)
                 Button("Delete set", role: .destructive) {
@@ -486,7 +489,7 @@ struct HistoryView: View {
                 } label: {
                     VStack(alignment: .leading) {
                         Text(s.date.formatted(date: .complete, time: .omitted))
-                        Text("\(s.sets.count) sets · \(s.durationMinutes.map { "\(Int($0)) min" } ?? "no duration") · effort \(s.effort.map(String.init) ?? "not set")")
+                        Text("\(s.sets.count) \(s.sets.count == 1 ? "set" : "sets") · \(s.durationMinutes.map { "\(Int($0)) min" } ?? "no duration") · effort \(s.effort.map(String.init) ?? "not set")")
                             .font(.footnote).foregroundStyle(.secondary)
                     }
                 }
@@ -504,14 +507,14 @@ struct SessionEditor: View {
 
     var body: some View {
         Form {
-            DatePicker("Date", selection: $session.date, displayedComponents: [.date, .hourAndMinute])
+            DatePicker("Date", selection: Binding(get: { session.date }, set: { session.move(to: $0) }), displayedComponents: [.date, .hourAndMinute])
             SessionDetails(session: session)
             Button("Delete session", role: .destructive) { confirmDelete = true }
         }
         .navigationTitle("Session")
         .onDisappear { try? context.save() }
         .confirmationDialog("Delete this session?", isPresented: $confirmDelete, titleVisibility: .visible) {
-            Button("Delete session and its \(session.sets.count) sets", role: .destructive) {
+            Button("Delete session and its \(session.sets.count) \(session.sets.count == 1 ? "set" : "sets")", role: .destructive) {
                 context.delete(session)
                 try? context.save()
                 dismiss()

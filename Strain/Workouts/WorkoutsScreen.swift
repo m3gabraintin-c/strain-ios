@@ -114,7 +114,7 @@ struct StrengthSessionDetailView: View {
                 if !session.countsTowardLoad {
                     Caption("Only warm-ups were logged, and they don't count toward training load.")
                 } else if session.load == nil {
-                    Caption("Add duration and effort in Log → History so this session counts toward training load.")
+                    Caption("Add duration and effort in Log → Past sessions so this session counts toward training load.")
                 }
             }
             ForEach(order, id: \.self) { name in

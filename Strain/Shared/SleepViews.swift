@@ -239,7 +239,9 @@ struct SleepPatternCard: View {
 
     /// Minutes after noon → "11:10 pm".
     private func clock(_ minutesFromNoon: Double) -> String {
-        let noon = calendar.startOfDay(for: .now).addingTimeInterval(12 * 3600)
-        return noon.addingTimeInterval(minutesFromNoon.rounded() * 60).formatted(date: .omitted, time: .shortened)
+        // Set by the clock, so it isn't an hour off on the day the clocks change.
+        let minutes = ((Int(minutesFromNoon.rounded()) + 12 * 60) % 1440 + 1440) % 1440, now = Date.now
+        return (calendar.date(bySettingHour: minutes / 60, minute: minutes % 60, second: 0, of: now) ?? now)
+            .formatted(date: .omitted, time: .shortened)
     }
 }

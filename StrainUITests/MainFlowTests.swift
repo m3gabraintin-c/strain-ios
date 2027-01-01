@@ -60,6 +60,25 @@ final class MainFlowTests: XCTestCase {
         XCTAssertEqual(setRows.count, 3)
     }
 
+    /// A typed weight counts even while the keyboard is still up, and doesn't carry over to an exercise with no sets.
+    func testTypedWeightIsLoggedAndStaysWithItsExercise() {
+        launch()
+        openTab("Log")
+        let weight = app.textFields["Added weight in kilograms"]
+        XCTAssertTrue(weight.waitForExistence(timeout: 5))
+        weight.tap()
+        weight.typeText("25")
+        let typed = weight.value as? String ?? ""   // 25 or 250: the tap can put the cursor before the 0
+        XCTAssertTrue(typed.contains("25"), typed)
+        app.buttons["Add set"].tap()
+        app.buttons["Pull-ups"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Add set"].waitForExistence(timeout: 5))
+        XCTAssertEqual(weight.value as? String, "0")
+        let row = button(startingWith: "Push-ups · 10 reps")
+        XCTAssertTrue(row.waitForExistence(timeout: 5))   // the keyboard covers it, so it can't be scrolled to
+        XCTAssertTrue(row.label.contains("+\(typed) kg"), row.label)
+    }
+
     func testExportBackupAndRestoreWithoutDuplicates() {
         launch()
         logThreeSets()

@@ -297,7 +297,7 @@ function amountSheet({ cand, entry, meal, day }) {
   const last = entry ?? loggedFoods().find(e => keyOf(e) === keyOf(c) && e.qty > 0);   // a new entry starts from the last portion
   const options = [[u, 1], ...c.portions];
   if (last?.portion && !options.some(o => o[0] === last.portion)) options.push([last.portion, last.portionAmount]);
-  const key = entry ? entry.id : `${c.source}|${c.name}`;
+  const key = entry ? entry.id : `${c.source}|${c.name}|${meal}|${day}`;   // the same food opened for another meal starts again
   if (amountSheet.state?.key !== key) {
     const medium = options.find(o => /\bmedium\b/.test(o[0])), first = medium ?? options[1];
     const label = last ? last.portion : first?.[0] ?? null;   // null: plain grams or millilitres
@@ -348,7 +348,7 @@ function amountSheet({ cand, entry, meal, day }) {
 
 /** An energy number with optional macros, for food without a label. */
 function quickAddSheet({ entry, meal, day }) {
-  const key = entry?.id ?? "new";
+  const key = entry?.id ?? `new|${meal}|${day}`;
   if (quickAddSheet.state?.key !== key) quickAddSheet.state = { key, meal: entry?.meal ?? meal, unit: food.energyUnit,
     energy: entry ? Math.round(kj() ? entry.kcal * E.KJ_PER_KCAL : entry.kcal) : "", name: entry?.name === "Quick add" ? "" : entry?.name ?? "",
     proteinG: entry?.proteinG ?? "", carbsG: entry?.carbsG ?? "", fatG: entry?.fatG ?? "" };

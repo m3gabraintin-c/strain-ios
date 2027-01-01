@@ -254,6 +254,7 @@ $("health-file").onchange = async e => {
   const file = e.target.files[0];
   e.target.value = "";
   if (!file) return;
+  if (importingHealth()) { toast("An import is already running. Wait for it, or cancel it in Settings.", 4000); return; }
   if ($("sheet").open) $("sheet").close();
   if (location.hash !== "#settings") location.hash = "#settings";
   const run = healthImport = new AbortController();
@@ -279,7 +280,7 @@ $("health-file").onchange = async e => {
 function exercisesSheet() {
   const row = e => h("div", { class: "row", style: "flex-wrap:nowrap" },
     h("button", { class: "item", type: "button", onclick: () => openSheet("Edit exercise", () => exerciseEditor(e.id)) },
-      h("span", { class: "grow" }, h("span", null, e.name), h("small", null, `${e.kind === "weighted" ? "Weighted" : "Bodyweight"}${e.perArm ? ", per arm" : ""} · ${setsOf(e.id).length} sets`))),
+      h("span", { class: "grow" }, h("span", null, e.name), h("small", null, `${e.kind === "weighted" ? "Weighted" : "Bodyweight"}${e.perArm ? ", per arm" : ""} · ${plural(setsOf(e.id).length, "set")}`))),
     h("button", { class: "btn quiet", type: "button", "aria-label": `${e.isArchived ? "Restore" : "Archive"} ${e.name}`, onclick: () => { e.isArchived = !e.isArchived; changed(); } },
       e.isArchived ? "Restore" : "Archive"));
   const active = db.exercises.filter(e => !e.isArchived), archived = db.exercises.filter(e => e.isArchived);

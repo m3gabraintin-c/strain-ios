@@ -39,7 +39,7 @@ struct FoodSettingsView: View {
                     if myFoods.isEmpty { Text("Foods you create from labels appear here.").foregroundStyle(.secondary) }
                     ForEach(myFoods) { f in
                         NavigationLink {
-                            FoodEditorForm(food: f, barcode: nil) { _ in }
+                            SavedFoodForm(food: f)
                         } label: {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(f.name)
@@ -48,7 +48,7 @@ struct FoodSettingsView: View {
                             }
                         }
                     }
-                    NavigationLink("New food") { NewFoodForm() }
+                    NavigationLink("New food") { SavedFoodForm(food: nil) }
                 }
                 Section {
                     Text("Food entries, My Foods, exercise, weigh-ins and these settings are part of Strain's backup (Settings → Export full backup).")
@@ -64,10 +64,11 @@ struct FoodSettingsView: View {
     }
 }
 
-/// Saving a new food from settings returns to the list.
-private struct NewFoodForm: View {
+/// Saving a food from settings returns to the list.
+private struct SavedFoodForm: View {
+    let food: SavedFood?
     @Environment(\.dismiss) private var dismiss
-    var body: some View { FoodEditorForm(food: nil, barcode: nil) { _ in dismiss() } }
+    var body: some View { FoodEditorForm(food: food, barcode: nil) { _ in dismiss() } }
 }
 
 struct ProfileEditForm: View {
