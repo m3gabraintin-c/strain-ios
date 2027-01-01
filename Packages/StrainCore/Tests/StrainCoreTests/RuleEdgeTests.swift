@@ -101,3 +101,17 @@ private func logs(_ recent: Double, _ older: Double) -> [DayMetrics] {
                           firstLogDay: nil, sickOrInjured: false)
     #expect(a.status == .buildingBaseline(days: 0))
 }
+
+@Test func napCountsInHoursButIsNotTheBedtimeOrWakeTime() throws {
+    func at(_ h: Double) -> Date { today.addingTimeInterval(h * 3600) }
+    func check(_ sleeps: [(Double, Double)], from: Double, to: Double, hours: Double) throws {
+        let samples = sleeps.map { (stage: SleepStage.core, interval: DateInterval(start: at($0.0), end: at($0.1))) }
+        let night = try #require(SleepMath.nightsByWakeDay(samples, calendar: cal)[today])
+        #expect(night.start == at(from) && night.end == at(to))
+        #expect(abs(night.asleepHours - hours) < 1e-9)
+    }
+    try check([(-2, 6), (14, 15.5)], from: -2, to: 6, hours: 9.5)       // afternoon nap
+    try check([(0.5, 1.5), (6, 14)], from: 6, to: 14, hours: 9)         // short sleep well before the main one
+    try check([(-2, 1), (5, 9)], from: -2, to: 9, hours: 7)             // exactly 4 hours awake: one night
+    try check([(-2, 1), (5.1, 9.1)], from: 5.1, to: 9.1, hours: 7)      // more than 4 hours awake
+}

@@ -97,3 +97,12 @@ test("Trends bands and load gauge use the same edges as the advice", () => {
   assert.deepEqual([1.3, 1.31, 1.5, 1.51, 0.8, 0.79].map(r => E.loadState(r).text),
     ["Balanced", "Above usual", "Above usual", "Well above usual", "Balanced", "Lighter than usual"]);
 });
+
+test("a nap counts in the day's hours but isn't the bedtime or wake time; a long time awake at night is one night", () => {
+  const at = h => Date.UTC(2026, 2, 1) + h * 3600e3, core = (from, to) => ({ stage: "core", start: at(from), end: at(to) });
+  const night = xs => { const n = E.sleepNightsByWakeDay(xs)[TODAY]; return [n.start, n.end, E.asleepHours(n)]; };
+  assert.deepEqual(night([core(-2, 6), core(14, 15.5)]), [at(-2), at(6), 9.5], "afternoon nap");
+  assert.deepEqual(night([core(0.5, 1.5), core(6, 14)]), [at(6), at(14), 9], "short sleep well before the main one");
+  assert.deepEqual(night([core(-2, 1), core(5, 9)]), [at(-2), at(9), 7], "exactly 4 hours awake");
+  assert.deepEqual(night([core(-2, 1), core(5.1, 9.1)]), [at(5.1), at(9.1), 7], "more than 4 hours awake");
+});

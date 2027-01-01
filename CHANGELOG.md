@@ -27,6 +27,21 @@ What changed in each release of Strain, for both the iPhone app and the web vers
 - The Log screen now says why a set wasn't added (for example a weight over 1,000 kg) instead of saving it.
 - Bedtime and wake time on the iPhone are read by the clock, so a night that ends on a daylight saving change no longer shifts by an hour.
 
+### Fixed
+
+- **Naps** (iPhone and web): an afternoon nap no longer counts as your bedtime or wake time. It used to shift "Usually awake", sleep consistency and the night's heart rate window. The nap's hours still count. On the web, import your Health export again to correct nights you've already imported.
+- **Moving a past session** (iPhone and web): its sets move with it, so Progress shows them in the right week. They used to stay on the old date.
+- Usual bedtime and wake time (iPhone and web) are no longer an hour off on the day the clocks change.
+- iPhone: an exercise you've never logged starts at 10 reps and no weight, instead of keeping the numbers from the exercise you had open before it.
+- iPhone: the Food tab moves on to the new day when the app stays open overnight, and opening it from Today always shows today.
+- iPhone: editing a quick-added food of 1,000 kcal or more could save 1.2 instead of 1,200 in regions that write 1.200.
+- iPhone: a food amount over 10 kg now says why it can't be saved, and saving an edited My Food returns to the list. Session duration stays within 0 to 600 minutes, and an edited set within 1,000 kg.
+- iPhone: a heart rate exactly on the edge of a zone counts in the higher zone, as on the web.
+- Web: the rest timer running out, or the personal-best notice going away, no longer wipes a note or set you're in the middle of typing.
+- Web: in pounds, logging or editing a set without touching its weight keeps the exact weight. It could drift slightly and announce a personal best that wasn't one.
+- Web: a food opened under one meal and then reopened under another is added to the second one.
+- Web: durations just under the hour read "2 hr 0 min" instead of "1 hr 60 min", and a second Health import can't start while one is running.
+
 ## v1.1 (2026-12-12)
 
 Everything since v1.0.

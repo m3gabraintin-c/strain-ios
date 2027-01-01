@@ -38,8 +38,10 @@ public struct SleepNight: Equatable, Sendable {
 extension SleepMath {
     /// Nights per wake day with time in each stage. Same grouping as `hoursByWakeDay`:
     /// asleep blocks less than `sessionGap` apart are one sleep. Awake time counts only inside a sleep.
+    /// A day's hours include naps; start and end are the main sleep's, so an afternoon nap isn't a wake time.
+    /// Sleeps up to `nightGap` apart are one night with a long time awake in it.
     public static func nightsByWakeDay(_ samples: [(stage: SleepStage, interval: DateInterval)], calendar: Calendar,
-                                       sessionGap: TimeInterval = 2 * 3600) -> [Date: SleepNight] {
+                                       sessionGap: TimeInterval = 2 * 3600, nightGap: TimeInterval = 4 * 3600) -> [Date: SleepNight] {
         // Sweep: at each boundary, the segment that follows takes the winning stage among active records.
         var events: [(t: Date, stage: SleepStage, delta: Int)] = []
         for s in samples where s.interval.duration > 0 {
@@ -80,7 +82,11 @@ extension SleepMath {
         for s in sleeps {
             let day = calendar.startOfDay(for: s.end)
             if var night = out[day] {   // a nap and a night ending the same day count together, as in hoursByWakeDay
-                night.start = min(night.start, s.start); night.end = max(night.end, s.end)
+                if s.start.timeIntervalSince(night.end) <= nightGap {
+                    night.end = s.end
+                } else if s.end.timeIntervalSince(s.start) > night.end.timeIntervalSince(night.start) {
+                    (night.start, night.end) = (s.start, s.end)
+                }
                 for (k, v) in s.hours { night.hours[k, default: 0] += v }
                 out[day] = night
             } else {

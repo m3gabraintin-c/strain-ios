@@ -214,3 +214,7 @@ test("exerciseKcalOn adds logged exercise and Health workouts for the day", () =
   assert.equal(ui.exerciseKcalOn("2026-03-05"), 0);
   ui.setData(db, health, food);
 });
+
+test("durations round to whole minutes before they're split into hours", () => {
+  assert.deepEqual([59.7, 119.6, 60, 45.2, 0].map(ui.durationText), ["1 hr 0 min", "2 hr 0 min", "1 hr 0 min", "45 min", "0 min"]);
+});

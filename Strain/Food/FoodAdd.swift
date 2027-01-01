@@ -189,6 +189,7 @@ struct AmountForm: View {
     }
     private var perPortion: Double { options.first { $0.label == portion }?.amount ?? 1 }
     private var quantity: Double? { ProfileForm.number(qty).flatMap { $0 > 0 ? $0 : nil } }
+    private static let maxAmount = 10_000.0
     private var amount: Double? { quantity.map { $0 * perPortion } }
 
     var body: some View {
@@ -208,13 +209,15 @@ struct AmountForm: View {
                 .onChange(of: portion) { old, new in
                     // A portion means one of it; switching to grams keeps the weight you had.
                     let was = options.first { $0.label == old }?.amount ?? 1
-                    qty = new.isEmpty ? String(Int(((quantity ?? 1) * was).rounded())) : "1"
+                    qty = new.isEmpty ? String(Int(min((quantity ?? 1) * was, 1_000_000).rounded())) : "1"
                 }
             } footer: {
                 Text("\(FoodPrefs.text(choice.per100.kcal)) per 100 \(choice.unitLabel)\(choice.source?.hasPrefix("afcd:") == true ? " · Australian Food Composition Database" : "")")
             }
             Section {
-                if let a = amount {
+                if let a = amount, a > Self.maxAmount {
+                    Text("Enter at most 10,000 \(choice.unitLabel).").foregroundStyle(Theme.low)
+                } else if let a = amount {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(FoodPrefs.text(FoodMath.scaled(choice.per100.kcal, amount: a))).font(.title2.bold()).monospacedDigit()
                         Text("\(Int(a.rounded()).formatted()) \(choice.unitLabel) · " + Macro.allCases.map { m in
@@ -232,7 +235,7 @@ struct AmountForm: View {
             Section {
                 Button(entry == nil ? "Add to \(meal.label.lowercased())" : "Save") { save() }
                     .bold()
-                    .disabled(amount == nil)
+                    .disabled(amount.map { $0 > Self.maxAmount } ?? true)
                 if let entry {
                     Button("Delete", role: .destructive) {
                         let copy = EntryCopy(entry)
@@ -248,7 +251,7 @@ struct AmountForm: View {
     }
 
     private func save() {
-        guard let q = quantity, let a = amount, a <= 10_000 else { return }
+        guard let q = quantity, let a = amount, a <= Self.maxAmount else { return }
         let e = entry ?? {
             let new = FoodEntry(day: day, meal: meal, name: choice.name, kcal: 0)
             context.insert(new)
@@ -308,7 +311,7 @@ struct QuickAddForm: View {
     init(entry: FoodEntry?, meal: Meal, day: String, done: @escaping () -> Void) {
         (self.entry, self.day, self.done) = (entry, day, done)
         _meal = State(initialValue: meal)
-        _energy = State(initialValue: entry.map { FoodPrefs.number($0.kcal).replacingOccurrences(of: ",", with: "").replacingOccurrences(of: "\u{202F}", with: "") } ?? "")
+        _energy = State(initialValue: entry.map { FoodPrefs.number($0.kcal).filter(\.isNumber) } ?? "")
         _name = State(initialValue: entry?.name == "Quick add" ? "" : entry?.name ?? "")
         _macros = State(initialValue: Dictionary(uniqueKeysWithValues: Macro.allCases.map { m in
             (m, entry.flatMap { m.of($0) }.map { $0.formatted(.number.precision(.fractionLength(0...1)).grouping(.never)) } ?? "")

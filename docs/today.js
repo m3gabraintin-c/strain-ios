@@ -337,7 +337,8 @@ function vitalsGrid(day) {
 }
 
 /** "11:10 pm" from minutes after noon. */
-const clock = minutesFromNoon => timeText(E.keyToDate(today()).getTime() + (12 * 60 + Math.round(minutesFromNoon)) * 6e4);
+/** Minutes after noon as a time. Set by the clock, so it isn't an hour off on the day the clocks change. */
+const clock = minutesFromNoon => timeText(E.keyToDate(today()).setHours(12, Math.round(minutesFromNoon)));
 
 /** Sleep debt, bedtime and wake-time consistency, and a 14-night stage chart (SleepPatternCard). */
 function sleepPatternCard() {

@@ -67,6 +67,16 @@ struct LogStoreTests {
         #expect(try target.mainContext.fetchCount(FetchDescriptor<TrainingSession>()) == 1)
     }
 
+    /// Progress goes by each set's own time, so a session moved to another day has to take its sets along.
+    @Test func movingASessionMovesItsSets() throws {
+        let container = try Store.container(inMemory: true)
+        let (_, session, _) = populate(container.mainContext)
+        let gaps = session.sets.map { $0.createdAt.timeIntervalSince(session.date) }
+        session.move(to: session.date.addingTimeInterval(-14 * 86400))
+        #expect(session.date == Date(timeIntervalSince1970: 1_700_000_000 - 14 * 86400))
+        for (s, gap) in zip(session.sets, gaps) { #expect(abs(s.createdAt.timeIntervalSince(session.date) - gap) < 1e-3) }
+    }
+
     /// The exact shape docs/app.js exports: lowercase UUIDs, dates in seconds since 2001, a preset with a foreign id.
     @Test func webBackupJoinsExistingPresetsByName() throws {
         let json = """

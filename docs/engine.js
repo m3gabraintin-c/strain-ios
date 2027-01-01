@@ -241,9 +241,10 @@ export const hasStages = n => (n.hours.deep ?? 0) + (n.hours.rem ?? 0) + (n.hour
 
 /**
  * Nights per wake day: { day: { start, end, hours: { deep, rem, core, unspecified, awake } } }.
+ * A day's hours include naps; start and end are the main sleep's, so an afternoon nap isn't a wake time.
  * `samples`: [{ stage, start, end }] in ms. Grouped like sleepHoursByWakeDay; awake time counts only inside a sleep.
  */
-export function sleepNightsByWakeDay(samples, gapMs = 2 * 3600e3) {
+export function sleepNightsByWakeDay(samples, gapMs = 2 * 3600e3, nightGapMs = 4 * 3600e3) {
   const events = [];
   for (const x of samples) if (x.end > x.start) events.push([x.start, SLEEP_STAGES.indexOf(x.stage), 1], [x.end, SLEEP_STAGES.indexOf(x.stage), -1]);
   events.sort((a, b) => a[0] - b[0]);
@@ -270,7 +271,8 @@ export function sleepNightsByWakeDay(samples, gapMs = 2 * 3600e3) {
   for (const s of sleeps) {
     const k = dayKey(new Date(s.end)), n = out[k];
     if (!n) { out[k] = s; continue; }
-    n.start = Math.min(n.start, s.start); n.end = Math.max(n.end, s.end);
+    if (s.start - n.end <= nightGapMs) n.end = s.end;                                   // a long time awake in the night
+    else if (s.end - s.start > n.end - n.start) { n.start = s.start; n.end = s.end; }   // else the longer one is the night
     for (const [st, v] of Object.entries(s.hours)) n.hours[st] = (n.hours[st] ?? 0) + v;
   }
   return out;

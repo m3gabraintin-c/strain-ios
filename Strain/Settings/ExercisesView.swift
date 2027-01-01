@@ -31,7 +31,7 @@ struct ExercisesView: View {
         Button { editing = e } label: {
             VStack(alignment: .leading) {
                 Text(e.name)
-                Text(e.kind.label + (e.perArm ? ", per arm" : "") + " · \(e.sets.count) sets")
+                Text(e.kind.label + (e.perArm ? ", per arm" : "") + " · \(e.sets.count) \(e.sets.count == 1 ? "set" : "sets")")
                     .font(.footnote).foregroundStyle(.secondary)
             }
         }

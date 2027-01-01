@@ -48,6 +48,7 @@ struct RootView: View {
             Tab("Today", systemImage: "circle.circle", value: "today") {
                 TodayView(strength: strength) {
                     UserDefaults.standard.set("today", forKey: "foodView")   // FoodScreen's picker
+                    nav.foodDay = nil
                     nav.tab = "food"
                 }
             }
@@ -100,4 +101,6 @@ struct RootView: View {
 final class AppNavigator {
     static let shared = AppNavigator()
     var tab = "today"
+    /// The day the Food tab shows; nil is today, so an app left open overnight moves on to the new day.
+    var foodDay: String?
 }

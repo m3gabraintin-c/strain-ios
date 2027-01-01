@@ -12,7 +12,7 @@ export const uuid = () => (crypto.randomUUID ? crypto.randomUUID() :
   "10000000-1000-4000-8000-100000000000".replace(/[018]/g, c => (c ^ crypto.getRandomValues(new Uint8Array(1))[0] & 15 >> c / 4).toString(16))).toUpperCase();
 const K = { data: "strain.web.data", meta: "strain.web.meta", health: "strain.web.health", prefs: "strain.web.prefs", food: "strain.web.food" };
 export const WEEK = 7 * 864e5, NAG_AFTER = 5;
-export const VERSION = 19;   // goes up with every release that changes docs/, together with CACHE in sw.js
+export const VERSION = 20;   // goes up with every release that changes docs/, together with CACHE in sw.js
 export const REPO = "https://github.com/m3gabraintin-c/strain-ios#readme";
 export const $ = id => document.getElementById(id);
 
@@ -119,6 +119,10 @@ const LB = 2.2046226218;                                   // WeightUnit in Unit
 export const unit = () => prefs.unit === "lb" ? "lb" : "kg";
 export const toUnit = kg => unit() === "lb" ? kg * LB : kg;
 export const fromUnit = v => unit() === "lb" ? v / LB : v;
+/** What a weight field shows for `kg`. */
+export const weightShown = kg => +toUnit(kg).toFixed(2);
+/** kg from a weight field that started at `kg`. Left as it was, it keeps the exact weight: 60 kg shows as 132.28 lb, which converts back to slightly more. */
+export const weightTyped = (value, kg) => value === weightShown(kg) ? kg : fromUnit(value);
 export const unitStep = () => unit() === "lb" ? 2.5 : 0.5;
 export const kgText = n => `${(Math.round(toUnit(n) * (unit() === "lb" ? 10 : 100)) / (unit() === "lb" ? 10 : 100)).toLocaleString()} ${unit()}`;
 /** "42% more than usual" for a load ratio of 1.42 (loadChangeText in Shared.swift). */
@@ -129,7 +133,8 @@ export const longDate = ms => new Date(ms).toLocaleDateString(undefined, { weekd
 export const shortDate = ms => new Date(ms).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
 export const timeText = ms => new Date(ms).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
 export const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
-export const durationText = min => { const hr = Math.floor(min / 60), m = Math.round(min % 60); return hr ? `${hr} hr ${m} min` : `${m} min`; };
+/** Rounded before it is split, so 119.6 minutes is "2 hr 0 min", not "1 hr 60 min". */
+export const durationText = min => { const all = Math.round(min), hr = Math.floor(all / 60), m = all % 60; return hr ? `${hr} hr ${m} min` : `${m} min`; };
 export const SET_TYPE_NAME = { normal: "Normal", warmup: "Warm-up", drop: "Drop set", failure: "To failure" };
 /** "Warm-up" and so on, or null for a normal set, which needs no mark in lists. */
 export const typeBadge = set => (set.type && set.type !== "normal" ? SET_TYPE_NAME[set.type] ?? null : null);

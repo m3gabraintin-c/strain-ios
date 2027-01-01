@@ -68,6 +68,14 @@ final class TrainingSession {
         self.effort = effort
     }
 
+    /// Changes when the session happened. Its sets move with it: Progress goes by each set's own time.
+    func move(to newDate: Date) {
+        let by = newDate.timeIntervalSince(date)
+        guard by != 0 else { return }
+        date = newDate
+        for s in sets { s.createdAt += by }
+    }
+
     /// False when every set was a warm-up, so the session adds no strength load.
     var countsTowardLoad: Bool { SetType.sessionCounts(sets.map(\.type)) }
 
