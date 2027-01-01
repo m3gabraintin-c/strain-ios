@@ -10,7 +10,7 @@ struct SettingsView: View {
     @AppStorage(Prefs.weightUnit) private var unit = WeightUnit.current.rawValue
     @AppStorage(Prefs.weeklySummary) private var weeklySummary = false
 
-    @Query(SettingsView.anyFood) private var anyFood: [FoodEntry]
+    @Query(SettingsView.firstFood) private var anyFood: [FoodEntry]
 
     @State private var exportDoc: ExportFile?
     @State private var exportType = UTType.json
@@ -22,7 +22,7 @@ struct SettingsView: View {
     @State private var notificationsOff = false
 
     /// One entry is enough to know there's something to export.
-    private static let anyFood: FetchDescriptor<FoodEntry> = {
+    private static let firstFood: FetchDescriptor<FoodEntry> = {
         var d = FetchDescriptor<FoodEntry>()
         d.fetchLimit = 1
         return d
