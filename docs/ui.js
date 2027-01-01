@@ -12,7 +12,7 @@ export const uuid = () => (crypto.randomUUID ? crypto.randomUUID() :
   "10000000-1000-4000-8000-100000000000".replace(/[018]/g, c => (c ^ crypto.getRandomValues(new Uint8Array(1))[0] & 15 >> c / 4).toString(16))).toUpperCase();
 const K = { data: "strain.web.data", meta: "strain.web.meta", health: "strain.web.health", prefs: "strain.web.prefs", food: "strain.web.food" };
 export const WEEK = 7 * 864e5, NAG_AFTER = 5;
-export const VERSION = 20;   // goes up with every release that changes docs/, together with CACHE in sw.js
+export const VERSION = 21;   // goes up with every release that changes docs/, together with CACHE in sw.js
 export const REPO = "https://github.com/m3gabraintin-c/strain-ios#readme";
 export const $ = id => document.getElementById(id);
 

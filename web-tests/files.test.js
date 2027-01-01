@@ -41,3 +41,8 @@ test("every module is in sw.js and in app.js's RELEASE_FILES", () => {
   }
   for (const f of ["index.html", "style.css"]) assert.ok(releaseFiles.includes(f), `RELEASE_FILES should watch ${f}`);
 });
+
+test("index.html preloads exactly the modules app.js loads", () => {
+  const preloaded = [...read("index.html").matchAll(/<link rel="modulepreload" href="([^"]+)">/g)].map(m => m[1]);
+  assert.deepEqual(preloaded.sort(), [...modules()].sort(), "a module missing here loads late; one that isn't used is a wasted download");
+});

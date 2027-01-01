@@ -28,7 +28,7 @@ Cloud sessions have Node and Playwright's Chromium but no Swift toolchain (downl
 ## Rules that are easy to break
 
 - **Swift and JS must agree.** Any change to StrainCore maths needs the same change in `docs/engine.js` (and the reverse). `web-tests/rules.test.js` and `StrainCoreTests/RuleEdgeTests.swift` hold the same named edge cases; update both. If generated output changes, regenerate golden on a Mac: `swift run --package-path web-tests/golden Golden > web-tests/golden.json`. A cloud session can't, so say so in the PR.
-- **New `docs/*.js` files** go in both `FILES` in `docs/sw.js` and `RELEASE_FILES` in `docs/app.js` (`web-tests/files.test.js` fails otherwise).
+- **New `docs/*.js` files** go in `FILES` in `docs/sw.js` and `RELEASE_FILES` in `docs/app.js`, and get a `modulepreload` line in `docs/index.html` (`web-tests/files.test.js` fails otherwise).
 - **A change to anything in `docs/`** raises the web version by one: `VERSION` in `docs/ui.js` and `CACHE` in `docs/sw.js` (`strain-v<number>`), which must match. That's what shows web users the "Strain was updated" bar.
 - **`nil` means no data, never zero.** Missing active energy is skipped; a day without a strength session counts as load 0. Keep that distinction.
 - **No network code, analytics or third-party packages**, in the app or on the web page (its CSP blocks other hosts). `web-tests/no-network*.test.js` enforce this; a new link in the app goes in `ALLOWED_URLS` and README.md. Health data is read-only.
