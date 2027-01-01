@@ -60,7 +60,6 @@ function showUpdate() {
 const workers = navigator.serviceWorker;   // missing unless the page is on https or localhost
 workers?.addEventListener("message", e => { if (e.data?.version > VERSION) showUpdate(); });
 workers?.startMessages();
-workers?.register("sw.js").catch(() => {});
 
 async function checkWorker() {
   const registration = await workers?.getRegistration();
@@ -77,7 +76,12 @@ function checkForUpdate() {
   if (updateShown || !navigator.onLine) return;
   for (const check of [checkWorker, checkFiles]) check().catch(() => { /* offline or blocked: try again later */ });
 }
-checkForUpdate();
+// After the page has loaded: installing the worker downloads the whole app for offline use, foods.json included,
+// and shouldn't compete with showing Today.
+addEventListener("load", () => {
+  workers?.register("sw.js").catch(() => {});
+  checkForUpdate();
+});
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") checkForUpdate(); });
 addEventListener("online", checkForUpdate);
 setInterval(checkForUpdate, 30 * 60e3);

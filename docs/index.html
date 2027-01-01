@@ -17,6 +17,19 @@
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="stylesheet" href="style.css">
+<!-- Every module app.js loads, so they download together instead of one import after another. -->
+<link rel="modulepreload" href="app.js">
+<link rel="modulepreload" href="ui.js">
+<link rel="modulepreload" href="today.js">
+<link rel="modulepreload" href="log.js">
+<link rel="modulepreload" href="workouts.js">
+<link rel="modulepreload" href="trends.js">
+<link rel="modulepreload" href="food.js">
+<link rel="modulepreload" href="food-copy.js">
+<link rel="modulepreload" href="settings.js">
+<link rel="modulepreload" href="engine.js">
+<link rel="modulepreload" href="messages.js">
+<link rel="modulepreload" href="health.js">
 <title>Strain</title>
 </head>
 <body>
